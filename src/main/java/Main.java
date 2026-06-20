@@ -408,286 +408,155 @@ public class Main {
         return commands;
     }
 
-    private static void runPipeline(String[] leftParts, String[] rightParts, File currentDirectory, File outputFile, File errorFile, boolean appendOutput, boolean appendError, boolean background, String originalCommand) throws Exception {
-        boolean leftBuiltin = isBuiltin(leftParts[0]);
-        boolean rightBuiltin = isBuiltin(rightParts[0]);
-
-        String leftExecutable = null;
-        String rightExecutable = null;
-        if (!leftBuiltin) {
-            leftExecutable = findExecutableInPath(leftParts[0]);
-            if (leftExecutable == null) {
-                System.out.println(leftParts[0] + ": command not found");
-                return;
-            }
-            leftParts[0] = leftExecutable;
-        }
-        if (!rightBuiltin) {
-            rightExecutable = findExecutableInPath(rightParts[0]);
-            if (rightExecutable == null) {
-                System.out.println(rightParts[0] + ": command not found");
-                return;
-            }
-            rightParts[0] = rightExecutable;
+    private static void runPipeline(java.util.List<String[]> commands, File currentDirectory, File outputFile, File errorFile, boolean appendOutput, boolean appendError, boolean background, String originalCommand) throws Exception {
+        int n = commands.size();
+        if (n < 2) {
+            return; // Should not happen, but guard against it
         }
 
-        ProcessBuilder leftBuilder = null;
-        ProcessBuilder rightBuilder = null;
-        if (!leftBuiltin) {
-            leftBuilder = new ProcessBuilder(leftParts);
-            leftBuilder.directory(currentDirectory);
-        }
-        if (!rightBuiltin) {
-            rightBuilder = new ProcessBuilder(rightParts);
-            rightBuilder.directory(currentDirectory);
-        }
-
-        if (errorFile != null) {
-            if (!leftBuiltin) {
-                if (appendError) {
-                    leftBuilder.redirectError(ProcessBuilder.Redirect.appendTo(errorFile));
-                } else {
-                    leftBuilder.redirectError(ProcessBuilder.Redirect.to(errorFile));
+        // Validate and resolve executables for external commands
+        for (int i = 0; i < n; i++) {
+            String[] parts = commands.get(i);
+            if (!isBuiltin(parts[0])) {
+                String executable = findExecutableInPath(parts[0]);
+                if (executable == null) {
+                    System.out.println(parts[0] + ": command not found");
+                    return;
                 }
-            }
-            if (!rightBuiltin) {
-                if (appendError) {
-                    rightBuilder.redirectError(ProcessBuilder.Redirect.appendTo(errorFile));
-                } else {
-                    rightBuilder.redirectError(ProcessBuilder.Redirect.to(errorFile));
-                }
-            }
-        } else {
-            if (!leftBuiltin) {
-                leftBuilder.redirectError(ProcessBuilder.Redirect.INHERIT);
-            }
-            if (!rightBuiltin) {
-                rightBuilder.redirectError(ProcessBuilder.Redirect.INHERIT);
+                parts[0] = executable;
             }
         }
 
-        if (!leftBuiltin) {
-            leftBuilder.redirectInput(ProcessBuilder.Redirect.INHERIT);
-            leftBuilder.redirectOutput(ProcessBuilder.Redirect.PIPE);
-        }
-        if (!rightBuiltin) {
-            rightBuilder.redirectInput(ProcessBuilder.Redirect.PIPE);
-        }
-        if (!rightBuiltin) {
-            if (outputFile != null) {
-                if (appendOutput) {
-                    rightBuilder.redirectOutput(ProcessBuilder.Redirect.appendTo(outputFile));
-                } else {
-                    rightBuilder.redirectOutput(ProcessBuilder.Redirect.to(outputFile));
-                }
-            } else {
-                rightBuilder.redirectOutput(ProcessBuilder.Redirect.INHERIT);
-            }
-        }
+        Process[] processes = new Process[n];
+        Thread[] pumps = new Thread[n - 1];
 
-        Process rightProcess = null;
-        Process leftProcess = null;
-
-        Thread pump = null;
-        Thread rightOutputPump = null;
-
-        // helper to synchronously drain an input stream to an output (used after waitFor)
+        // Helper to drain stream
         java.util.function.BiConsumer<java.io.InputStream, java.io.OutputStream> drainStream = (in, out) -> {
             try (java.io.InputStream rin = in) {
-                java.io.OutputStream rout = out;
                 byte[] buffer = new byte[8192];
                 int len;
                 while ((len = rin.read(buffer)) != -1) {
-                    rout.write(buffer, 0, len);
-                    rout.flush();
+                    out.write(buffer, 0, len);
+                    out.flush();
                 }
             } catch (java.io.IOException ignored) {
             }
         };
 
-        // Helper to obtain output stream for final output (either file or System.out)
-        final java.io.OutputStream finalOut = (outputFile != null) ? new java.io.FileOutputStream(outputFile, appendOutput) : System.out;
         final java.io.OutputStream finalErr = (errorFile != null) ? new java.io.FileOutputStream(errorFile, appendError) : System.err;
 
-        // CASES: builtin/external combinations
-        if (leftBuiltin && rightBuiltin) {
-            // connect two builtins with piped streams
-            java.io.PipedOutputStream pos = new java.io.PipedOutputStream();
-            java.io.PipedInputStream pin = new java.io.PipedInputStream(pos);
+        // Create all external processes
+        for (int i = 0; i < n; i++) {
+            String[] parts = commands.get(i);
+            if (!isBuiltin(parts[0])) {
+                ProcessBuilder pb = new ProcessBuilder(parts);
+                pb.directory(currentDirectory);
 
-            Thread leftThread = new Thread(() -> {
-                try {
-                    executeBuiltinForPipeline(leftParts, currentDirectory, System.in, pos, finalErr);
-                } catch (Exception e) {
-                } finally {
-                    try {
-                        pos.close();
-                    } catch (Exception ignored) {
-                    }
+                // Setup input: first process inherits from terminal
+                if (i == 0) {
+                    pb.redirectInput(ProcessBuilder.Redirect.INHERIT);
+                } else {
+                    pb.redirectInput(ProcessBuilder.Redirect.PIPE);
                 }
-            });
-            Thread rightThread = new Thread(() -> {
-                try {
-                    executeBuiltinForPipeline(rightParts, currentDirectory, pin, finalOut, finalErr);
-                } catch (Exception e) {
-                } finally {
-                    try {
-                        pin.close();
-                    } catch (Exception ignored) {
+
+                // Setup output: last process outputs to file or terminal, others to PIPE
+                if (i == n - 1) {
+                    if (outputFile != null) {
+                        if (appendOutput) {
+                            pb.redirectOutput(ProcessBuilder.Redirect.appendTo(outputFile));
+                        } else {
+                            pb.redirectOutput(ProcessBuilder.Redirect.to(outputFile));
+                        }
+                    } else {
+                        pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
                     }
+                } else {
+                    pb.redirectOutput(ProcessBuilder.Redirect.PIPE);
                 }
-            });
-            leftThread.start();
-            rightThread.start();
-            leftThread.join(2000);
-            rightThread.join(2000);
-            return;
+
+                // Setup error
+                if (errorFile != null) {
+                    if (appendError) {
+                        pb.redirectError(ProcessBuilder.Redirect.appendTo(errorFile));
+                    } else {
+                        pb.redirectError(ProcessBuilder.Redirect.to(errorFile));
+                    }
+                } else {
+                    pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+                }
+
+                processes[i] = pb.start();
+            }
         }
 
-        if (leftBuiltin && !rightBuiltin) {
-            // start right external, run left builtin writing to right's stdin
-            if (errorFile != null) {
-                if (appendError) {
-                    leftBuilder = null; // not used
-                }
-            }
-            final Process rp = rightBuilder.start();
-            Thread leftThread = new Thread(() -> {
+        // Create pump threads for each pipe between consecutive processes
+        for (int i = 0; i < n - 1; i++) {
+            final int idx = i;
+            pumps[i] = new Thread(() -> {
                 try {
-                    executeBuiltinForPipeline(leftParts, currentDirectory, System.in, rp.getOutputStream(), finalErr);
-                } catch (Exception e) {
-                } finally {
+                    java.io.InputStream in = processes[idx].getInputStream();
+                    java.io.OutputStream out = processes[idx + 1].getOutputStream();
+                    byte[] buffer = new byte[8192];
+                    int len;
+                    while ((len = in.read(buffer)) != -1) {
+                        out.write(buffer, 0, len);
+                        out.flush();
+                    }
                     try {
-                        rp.getOutputStream().close();
+                        in.close();
                     } catch (Exception ignored) {
                     }
+                    try {
+                        out.close();
+                    } catch (Exception ignored) {
+                    }
+                } catch (java.io.IOException ignored) {
                 }
             });
-            leftThread.start();
-            // wait for left writer to finish, then wait for right to consume
-            try {
-                leftThread.join(2000);
-            } catch (InterruptedException ignored) {
-                Thread.currentThread().interrupt();
-            }
-            if (leftThread.isAlive()) {
-                leftThread.interrupt();
-            }
-            // now wait for right process and drain its output synchronously
-            rp.waitFor();
-            if (outputFile == null) {
-                drainStream.accept(rp.getInputStream(), finalOut);
-            }
-            return;
+            pumps[i].start();
         }
-        if (!leftBuiltin && rightBuiltin) {
-            // start left external, run right builtin reading from left's stdout
-            final Process lp = leftBuilder.start();
-            Thread rightThread = new Thread(() -> {
-                try {
-                    executeBuiltinForPipeline(rightParts, currentDirectory, lp.getInputStream(), finalOut, finalErr);
-                } catch (Exception e) {
-                }
-            });
-            rightThread.start();
-            // wait for left process to finish producing, then join consumer
-            lp.waitFor();
-            try {
-                rightThread.join(2000);
-            } catch (InterruptedException ignored) {
-                Thread.currentThread().interrupt();
-            }
-            if (rightThread.isAlive()) {
-                rightThread.interrupt();
-            }
-            if (lp.isAlive()) {
-                lp.destroy();
-                if (!lp.waitFor(500, java.util.concurrent.TimeUnit.MILLISECONDS)) {
-                    lp.destroyForcibly().waitFor();
-                }
-            }
-            return;
-        }
-
-        // both external
-        final Process rp = rightBuilder.start();
-        final Process lp = leftBuilder.start();
-        // set canonical process refs for later cleanup
-        rightProcess = rp;
-        leftProcess = lp;
-
-        pump = new Thread(() -> {
-            try {
-                java.io.InputStream in = lp.getInputStream();
-                java.io.OutputStream out = rp.getOutputStream();
-                byte[] buffer = new byte[8192];
-                int len;
-                while ((len = in.read(buffer)) != -1) {
-                    out.write(buffer, 0, len);
-                    out.flush();
-                }
-                // Close both streams: input to free resources, output to signal EOF to consumer
-                try {
-                    in.close();
-                } catch (Exception ignored) {
-                }
-                try {
-                    out.close();
-                } catch (Exception ignored) {
-                }
-            } catch (java.io.IOException ignored) {
-            }
-        });
-        pump.start();
 
         if (background) {
             int jobId = getNextJobId();
-            jobs.add(new Job(jobId, rightProcess.pid(), rightProcess, originalCommand, "Running"));
-            System.out.println("[" + jobId + "] " + rightProcess.pid());
+            jobs.add(new Job(jobId, processes[n - 1].pid(), processes[n - 1], originalCommand, "Running"));
+            System.out.println("[" + jobId + "] " + processes[n - 1].pid());
         } else {
-            // Wait for right (consumer) to finish — it controls the pipeline
-            rp.waitFor();
+            // Wait for last process to finish
+            processes[n - 1].waitFor();
 
-            // Destroy left if still alive (handles long-running producers like tail -f)
-            if (lp.isAlive()) {
-                lp.destroy();
-                try {
-                    if (!lp.waitFor(500, java.util.concurrent.TimeUnit.MILLISECONDS)) {
-                        lp.destroyForcibly().waitFor();
+            // Destroy earlier processes if still alive
+            for (int i = 0; i < n - 1; i++) {
+                if (processes[i] != null && processes[i].isAlive()) {
+                    processes[i].destroy();
+                    try {
+                        if (!processes[i].waitFor(500, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                            processes[i].destroyForcibly().waitFor();
+                        }
+                    } catch (Exception ignored) {
                     }
-                } catch (Exception ignored) {
                 }
             }
 
-            // Wait for pump to finish (should be quick now that left is gone and pump closes output)
-            try {
-                pump.join(2000);
-            } catch (InterruptedException ignored) {
-                Thread.currentThread().interrupt();
-            }
-
-            // Drain right output synchronously (only if output was redirected to file)
-            if (outputFile != null) {
-                drainStream.accept(rp.getInputStream(), finalOut);
+            // Wait for pump threads
+            for (int i = 0; i < n - 1; i++) {
                 try {
-                    finalOut.flush();
-                } catch (Exception ignored) {
+                    pumps[i].join(2000);
+                } catch (InterruptedException ignored) {
+                    Thread.currentThread().interrupt();
                 }
             }
-            // cleanup
-            try {
-                java.io.InputStream rin = rp.getInputStream();
-                if (rin != null) {
-                    rin.close();
+
+            // Cleanup all input streams
+            for (int i = 0; i < n; i++) {
+                if (processes[i] != null) {
+                    try {
+                        java.io.InputStream in = processes[i].getInputStream();
+                        if (in != null) {
+                            in.close();
+                        }
+                    } catch (Exception ignored) {
+                    }
                 }
-            } catch (java.io.IOException ignored) {
-            }
-            try {
-                java.io.InputStream lin = lp.getInputStream();
-                if (lin != null) {
-                    lin.close();
-                }
-            } catch (java.io.IOException ignored) {
             }
         }
     }
@@ -721,7 +590,7 @@ public class Main {
             }
             java.util.List<String[]> pipelineCommands = splitPipeline(parts);
             if (pipelineCommands.size() > 1) {
-                runPipeline(pipelineCommands.get(0), pipelineCommands.get(1), currentDirectory, parsed.outputFile, parsed.errorFile, parsed.appendOutput, parsed.appendError, parsed.background, command);
+                runPipeline(pipelineCommands, currentDirectory, parsed.outputFile, parsed.errorFile, parsed.appendOutput, parsed.appendError, parsed.background, command);
                 continue;
             }
             if (parts[0].equals("exit")) {
