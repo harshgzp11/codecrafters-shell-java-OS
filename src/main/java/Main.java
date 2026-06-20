@@ -178,26 +178,40 @@ public class Main {
             }
 
             if (parts[0].equals("type")) {
-                if (parts.length > 1) {
-                    String target = parts[1];
-                    if (isBuiltin(target)) {
-                        System.out.println(target + " is a shell builtin");
-                    } else {
-                        String executablePath = findExecutableInPath(target);
-                        if (executablePath != null) {
-                            System.out.println(target + " is " + executablePath);
+                PrintStream out = parsed.outputFile != null ? new PrintStream(parsed.outputFile) : System.out;
+                try {
+                    if (parts.length > 1) {
+                        String target = parts[1];
+                        if (isBuiltin(target)) {
+                            out.println(target + " is a shell builtin");
                         } else {
-                            System.out.println(target + ": not found");
+                            String executablePath = findExecutableInPath(target);
+                            if (executablePath != null) {
+                                out.println(target + " is " + executablePath);
+                            } else {
+                                out.println(target + ": not found");
+                            }
                         }
+                    } else {
+                        out.println("type: not found");
                     }
-                } else {
-                    System.out.println("type: not found");
+                } finally {
+                    if (parsed.outputFile != null) {
+                        out.close();
+                    }
                 }
                 continue;
             }
 
             if (parts[0].equals("pwd")) {
-                System.out.println(currentDirectory.getCanonicalPath());
+                PrintStream out = parsed.outputFile != null ? new PrintStream(parsed.outputFile) : System.out;
+                try {
+                    out.println(currentDirectory.getCanonicalPath());
+                } finally {
+                    if (parsed.outputFile != null) {
+                        out.close();
+                    }
+                }
                 continue;
             }
 
@@ -218,28 +232,35 @@ public class Main {
                     if (dir.exists() && dir.isDirectory()) {
                         currentDirectory = dir.getCanonicalFile();
                     } else {
-                        System.out.println("cd: " + target + ": No such file or directory");
+                        System.err.println("cd: " + target + ": No such file or directory");
                     }
                 } else {
-                    System.out.println("cd: missing operand");
+                    System.err.println("cd: missing operand");
                 }
                 continue;
             }
 
             if (parts[0].equals("echo")) {
-                if (parts.length > 1) {
-                    System.out.println(String.join(" ", Arrays.copyOfRange(parts, 1, parts.length)));
-                } else {
-                    System.out.println();
+                PrintStream out = parsed.outputFile != null ? new PrintStream(parsed.outputFile) : System.out;
+                try {
+                    if (parts.length > 1) {
+                        out.println(String.join(" ", Arrays.copyOfRange(parts, 1, parts.length)));
+                    } else {
+                        out.println();
+                    }
+                } finally {
+                    if (parsed.outputFile != null) {
+                        out.close();
+                    }
                 }
                 continue;
             }
 
-            runExternalCommand(parts, currentDirectory);
+            runExternalCommand(parts, currentDirectory, parsed.outputFile);
         }
     }
 
-    private static void runExternalCommand(String[] parts, File currentDirectory) throws Exception {
+    private static void runExternalCommand(String[] parts, File currentDirectory, File outputFile) throws Exception {
         String executablePath = findExecutableInPath(parts[0]);
         if (executablePath == null) {
             System.out.println(parts[0] + ": command not found");
@@ -249,7 +270,11 @@ public class Main {
         ProcessBuilder processBuilder = new ProcessBuilder();
         processBuilder.command(parts);
         processBuilder.directory(currentDirectory);
-        processBuilder.inheritIO();
+        if (outputFile != null) {
+            processBuilder.redirectOutput(ProcessBuilder.Redirect.to(outputFile));
+        } else {
+            processBuilder.inheritIO();
+        }
         Process process = processBuilder.start();
         process.waitFor();
     }
