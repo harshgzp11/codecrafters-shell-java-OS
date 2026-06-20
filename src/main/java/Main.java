@@ -87,6 +87,21 @@ public class Main {
                 continue;
             }
 
+            if (parts[0].equals("cd")) {
+                if (parts.length > 1) {
+                    String target = parts[1];
+                    File dir = new File(target);
+                    if (dir.isAbsolute() && dir.exists() && dir.isDirectory()) {
+                        System.setProperty("user.dir", dir.getCanonicalPath());
+                    } else {
+                        System.out.println("cd: " + target + ": No such file or directory");
+                    }
+                } else {
+                    System.out.println("cd: missing operand");
+                }
+                continue;
+            }
+
             if (parts[0].equals("echo")) {
                 if (parts.length > 1) {
                     System.out.println(String.join(" ", Arrays.copyOfRange(parts, 1, parts.length)));
