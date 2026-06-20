@@ -8,6 +8,7 @@ import java.util.Arrays;
 public class Main {
 
     private static int nextJobId = 1;
+    private static java.util.List<Job> jobs = new java.util.ArrayList<>();
 
     private static boolean isBuiltin(String command) {
         return command.equals("echo") || command.equals("exit") || command.equals("type") || command.equals("pwd") || command.equals("cd") || command.equals("jobs");
@@ -113,6 +114,21 @@ public class Main {
             this.appendOutput = appendOutput;
             this.appendError = appendError;
             this.background = background;
+        }
+    }
+
+    private static class Job {
+
+        int id;
+        long pid;
+        String command;
+        String status;
+
+        Job(int id, long pid, String command, String status) {
+            this.id = id;
+            this.pid = pid;
+            this.command = command;
+            this.status = status;
         }
     }
 
@@ -312,7 +328,12 @@ public class Main {
                 PrintStream out = openOutput(parsed.outputFile, parsed.appendOutput);
                 PrintStream err = openError(parsed.errorFile, parsed.appendError);
                 try {
-                    // No output for jobs when there are no background jobs.
+                    for (int i = 0; i < jobs.size(); i++) {
+                        Job job = jobs.get(i);
+                        String marker = i == jobs.size() - 1 ? "+" : " ";
+                        String statusField = String.format("%-24s", job.status);
+                        out.println("[" + job.id + "]" + marker + "  " + statusField + job.command);
+                    }
                 } finally {
                     if (parsed.outputFile != null) {
                         out.close();
@@ -345,15 +366,15 @@ public class Main {
             }
 
             if (parsed.background) {
-                runExternalCommand(parts, currentDirectory, parsed.outputFile, parsed.errorFile, parsed.appendOutput, parsed.appendError, true);
+                runExternalCommand(parts, currentDirectory, parsed.outputFile, parsed.errorFile, parsed.appendOutput, parsed.appendError, true, command);
                 continue;
             }
 
-            runExternalCommand(parts, currentDirectory, parsed.outputFile, parsed.errorFile, parsed.appendOutput, parsed.appendError, false);
+            runExternalCommand(parts, currentDirectory, parsed.outputFile, parsed.errorFile, parsed.appendOutput, parsed.appendError, false, command);
         }
     }
 
-    private static void runExternalCommand(String[] parts, File currentDirectory, File outputFile, File errorFile, boolean appendOutput, boolean appendError, boolean background) throws Exception {
+    private static void runExternalCommand(String[] parts, File currentDirectory, File outputFile, File errorFile, boolean appendOutput, boolean appendError, boolean background, String originalCommand) throws Exception {
         String executablePath = findExecutableInPath(parts[0]);
         if (executablePath == null) {
             System.out.println(parts[0] + ": command not found");
@@ -384,6 +405,7 @@ public class Main {
         Process process = processBuilder.start();
         if (background) {
             int jobId = nextJobId++;
+            jobs.add(new Job(jobId, process.pid(), originalCommand, "Running"));
             System.out.println("[" + jobId + "] " + process.pid());
         } else {
             process.waitFor();
