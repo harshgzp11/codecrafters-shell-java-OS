@@ -564,8 +564,7 @@ public class Main {
                 }
             });
             leftThread.start();
-            // wait for right process and then drain its output synchronously
-            rp.waitFor();
+            // wait for left writer to finish, then wait for right to consume
             try {
                 leftThread.join(2000);
             } catch (InterruptedException ignored) {
@@ -574,6 +573,8 @@ public class Main {
             if (leftThread.isAlive()) {
                 leftThread.interrupt();
             }
+            // now wait for right process and drain its output synchronously
+            rp.waitFor();
             if (outputFile == null) {
                 drainStream.accept(rp.getInputStream(), finalOut);
             }
@@ -589,6 +590,7 @@ public class Main {
                 }
             });
             rightThread.start();
+            // wait for left process to finish producing, then join consumer
             lp.waitFor();
             try {
                 rightThread.join(2000);
@@ -626,22 +628,32 @@ public class Main {
             }
         });
         pump.start();
-        // we will drain right process output after waitFor synchronously
+        // wait for left to finish producing, then close right stdin, wait for right, then drain
 
         if (background) {
             int jobId = getNextJobId();
             jobs.add(new Job(jobId, rightProcess.pid(), rightProcess, originalCommand, "Running"));
             System.out.println("[" + jobId + "] " + rightProcess.pid());
         } else {
-            // Wait for right process, then drain its stdout synchronously
-            rightProcess.waitFor();
+            // Wait for left producer to finish
+            leftProcess.waitFor();
             try {
-                rightProcess.getOutputStream().close();
+                pump.join(2000);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+            if (pump.isAlive()) {
+                pump.interrupt();
+            }
+            // close right stdin to signal EOF
+            try {
+                rp.getOutputStream().close();
             } catch (java.io.IOException ignored) {
             }
+            // wait for right to finish and then drain its stdout
+            rp.waitFor();
             if (outputFile == null) {
-                // drain right stdout to finalOut
-                drainStream.accept(rightProcess.getInputStream(), finalOut);
+                drainStream.accept(rp.getInputStream(), finalOut);
                 try {
                     finalOut.flush();
                 } catch (Exception ignored) {
