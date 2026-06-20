@@ -271,6 +271,7 @@ public class Main {
         ProcessBuilder processBuilder = new ProcessBuilder();
         processBuilder.command(parts);
         processBuilder.directory(currentDirectory);
+        processBuilder.redirectError(ProcessBuilder.Redirect.INHERIT);
         if (outputFile != null) {
             processBuilder.redirectOutput(ProcessBuilder.Redirect.to(outputFile));
         } else {
