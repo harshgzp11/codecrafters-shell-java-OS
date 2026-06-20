@@ -99,27 +99,39 @@ public class Main {
 
         String[] parts;
         File outputFile;
+        File errorFile;
 
-        ParsedCommand(String[] parts, File outputFile) {
+        ParsedCommand(String[] parts, File outputFile, File errorFile) {
             this.parts = parts;
             this.outputFile = outputFile;
+            this.errorFile = errorFile;
         }
     }
 
     private static ParsedCommand parseRedirection(String[] parts, File currentDirectory) {
         java.util.List<String> filtered = new java.util.ArrayList<>();
         File outputFile = null;
+        File errorFile = null;
 
         for (int i = 0; i < parts.length; i++) {
             String token = parts[i];
             String filename = null;
+            boolean isError = false;
 
             if (token.equals(">") || token.equals("1>")) {
                 if (i + 1 < parts.length) {
                     filename = parts[++i];
                 }
+            } else if (token.equals("2>")) {
+                if (i + 1 < parts.length) {
+                    filename = parts[++i];
+                    isError = true;
+                }
             } else if (token.startsWith("1>") && token.length() > 2) {
                 filename = token.substring(2);
+            } else if (token.startsWith("2>") && token.length() > 2) {
+                filename = token.substring(2);
+                isError = true;
             } else if (token.startsWith(">") && token.length() > 1) {
                 filename = token.substring(1);
             }
@@ -129,14 +141,18 @@ public class Main {
                 if (!file.isAbsolute()) {
                     file = new File(currentDirectory, filename);
                 }
-                outputFile = file;
+                if (isError) {
+                    errorFile = file;
+                } else {
+                    outputFile = file;
+                }
                 continue;
             }
 
             filtered.add(token);
         }
 
-        return new ParsedCommand(filtered.toArray(new String[0]), outputFile);
+        return new ParsedCommand(filtered.toArray(new String[0]), outputFile, errorFile);
     }
 
     private static void runExternalCommand(String[] parts) throws Exception {
@@ -257,11 +273,11 @@ public class Main {
                 continue;
             }
 
-            runExternalCommand(parts, currentDirectory, parsed.outputFile);
+            runExternalCommand(parts, currentDirectory, parsed.outputFile, parsed.errorFile);
         }
     }
 
-    private static void runExternalCommand(String[] parts, File currentDirectory, File outputFile) throws Exception {
+    private static void runExternalCommand(String[] parts, File currentDirectory, File outputFile, File errorFile) throws Exception {
         String executablePath = findExecutableInPath(parts[0]);
         if (executablePath == null) {
             System.out.println(parts[0] + ": command not found");
@@ -271,7 +287,11 @@ public class Main {
         ProcessBuilder processBuilder = new ProcessBuilder();
         processBuilder.command(parts);
         processBuilder.directory(currentDirectory);
-        processBuilder.redirectError(ProcessBuilder.Redirect.INHERIT);
+        if (errorFile != null) {
+            processBuilder.redirectError(ProcessBuilder.Redirect.to(errorFile));
+        } else {
+            processBuilder.redirectError(ProcessBuilder.Redirect.INHERIT);
+        }
         if (outputFile != null) {
             processBuilder.redirectOutput(ProcessBuilder.Redirect.to(outputFile));
         } else {
