@@ -91,9 +91,15 @@ public class Main {
             if (parts[0].equals("cd")) {
                 if (parts.length > 1) {
                     String target = parts[1];
-                    File dir = new File(target);
-                    if (!dir.isAbsolute()) {
-                        dir = new File(currentDirectory, target);
+                    File dir;
+                    if (target.equals("~")) {
+                        String home = System.getenv("HOME");
+                        dir = home != null ? new File(home) : new File("~");
+                    } else {
+                        dir = new File(target);
+                        if (!dir.isAbsolute()) {
+                            dir = new File(currentDirectory, target);
+                        }
                     }
 
                     if (dir.exists() && dir.isDirectory()) {
