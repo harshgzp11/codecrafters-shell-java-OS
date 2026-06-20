@@ -350,7 +350,7 @@ public class Main {
                 rightBuilder.redirectOutput(ProcessBuilder.Redirect.to(outputFile));
             }
         } else {
-            rightBuilder.redirectOutput(ProcessBuilder.Redirect.INHERIT);
+            rightBuilder.redirectOutput(ProcessBuilder.Redirect.PIPE);
         }
 
         Process rightProcess = rightBuilder.start();
@@ -362,11 +362,28 @@ public class Main {
                 int len;
                 while ((len = in.read(buffer)) != -1) {
                     out.write(buffer, 0, len);
+                    out.flush();
                 }
             } catch (java.io.IOException ignored) {
             }
         });
         pump.start();
+
+        Thread rightOutputPump = null;
+        if (outputFile == null) {
+            rightOutputPump = new Thread(() -> {
+                try (java.io.InputStream in = rightProcess.getInputStream(); java.io.OutputStream out = System.out) {
+                    byte[] buffer = new byte[8192];
+                    int len;
+                    while ((len = in.read(buffer)) != -1) {
+                        out.write(buffer, 0, len);
+                        out.flush();
+                    }
+                } catch (java.io.IOException ignored) {
+                }
+            });
+            rightOutputPump.start();
+        }
 
         if (background) {
             int jobId = getNextJobId();
@@ -388,6 +405,13 @@ public class Main {
                 pump.join();
             } catch (InterruptedException ignored) {
                 Thread.currentThread().interrupt();
+            }
+            if (rightOutputPump != null) {
+                try {
+                    rightOutputPump.join();
+                } catch (InterruptedException ignored) {
+                    Thread.currentThread().interrupt();
+                }
             }
         }
     }
