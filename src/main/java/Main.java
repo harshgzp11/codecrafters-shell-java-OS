@@ -7,8 +7,20 @@ import java.util.Arrays;
 
 public class Main {
 
-    private static int nextJobId = 1;
     private static java.util.List<Job> jobs = new java.util.ArrayList<>();
+
+    private static int getNextJobId() {
+        if (jobs.isEmpty()) {
+            return 1;
+        }
+        int maxId = 0;
+        for (Job job : jobs) {
+            if (job.id > maxId) {
+                maxId = job.id;
+            }
+        }
+        return maxId + 1;
+    }
 
     private static boolean isBuiltin(String command) {
         return command.equals("echo") || command.equals("exit") || command.equals("type") || command.equals("pwd") || command.equals("cd") || command.equals("jobs");
@@ -473,7 +485,7 @@ public class Main {
             if (jobCommand.endsWith("&")) {
                 jobCommand = jobCommand.substring(0, jobCommand.length() - 1).trim();
             }
-            int jobId = nextJobId++;
+            int jobId = getNextJobId();
             jobs.add(new Job(jobId, process.pid(), process, jobCommand, "Running"));
             System.out.println("[" + jobId + "] " + process.pid());
         } else {
