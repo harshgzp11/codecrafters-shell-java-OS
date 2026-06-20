@@ -330,7 +330,14 @@ public class Main {
                 try {
                     for (int i = 0; i < jobs.size(); i++) {
                         Job job = jobs.get(i);
-                        String marker = i == jobs.size() - 1 ? "+" : " ";
+                        String marker;
+                        if (i == jobs.size() - 1) {
+                            marker = "+";
+                        } else if (i == jobs.size() - 2) {
+                            marker = "-";
+                        } else {
+                            marker = " ";
+                        }
                         String statusField = String.format("%-24s", job.status);
                         out.println("[" + job.id + "]" + marker + "  " + statusField + job.command);
                     }
