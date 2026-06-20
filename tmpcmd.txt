@@ -1,3 +1,3 @@
-echo first >> output.txt 
-echo second >> output.txt 
-exit
+cd nonexistent 2>> err.txt  
+cd nofile 2>> err.txt  
+exit  

@@ -101,12 +101,14 @@ public class Main {
         File outputFile;
         File errorFile;
         boolean appendOutput;
+        boolean appendError;
 
-        ParsedCommand(String[] parts, File outputFile, File errorFile, boolean appendOutput) {
+        ParsedCommand(String[] parts, File outputFile, File errorFile, boolean appendOutput, boolean appendError) {
             this.parts = parts;
             this.outputFile = outputFile;
             this.errorFile = errorFile;
             this.appendOutput = appendOutput;
+            this.appendError = appendError;
         }
     }
 
@@ -117,12 +119,11 @@ public class Main {
         return new PrintStream(new java.io.FileOutputStream(outputFile, append));
     }
 
-    private static PrintStream openError(File errorFile) throws java.io.IOException {
+    private static PrintStream openError(File errorFile, boolean append) throws java.io.IOException {
         if (errorFile == null) {
             return System.err;
         }
-        new java.io.FileOutputStream(errorFile, false).close();
-        return new PrintStream(errorFile);
+        return new PrintStream(new java.io.FileOutputStream(errorFile, append));
     }
 
     private static ParsedCommand parseRedirection(String[] parts, File currentDirectory) {
@@ -130,6 +131,7 @@ public class Main {
         File outputFile = null;
         File errorFile = null;
         boolean appendOutput = false;
+        boolean appendError = false;
 
         for (int i = 0; i < parts.length; i++) {
             String token = parts[i];
@@ -145,6 +147,12 @@ public class Main {
                     filename = parts[++i];
                     appendOutput = true;
                 }
+            } else if (token.equals("2>>")) {
+                if (i + 1 < parts.length) {
+                    filename = parts[++i];
+                    isError = true;
+                    appendError = true;
+                }
             } else if (token.equals("2>")) {
                 if (i + 1 < parts.length) {
                     filename = parts[++i];
@@ -156,6 +164,10 @@ public class Main {
             } else if (token.startsWith(">>") && token.length() > 2) {
                 filename = token.substring(2);
                 appendOutput = true;
+            } else if (token.startsWith("2>>") && token.length() > 3) {
+                filename = token.substring(3);
+                isError = true;
+                appendError = true;
             } else if (token.startsWith("1>") && token.length() > 2) {
                 filename = token.substring(2);
             } else if (token.startsWith("2>") && token.length() > 2) {
@@ -181,7 +193,7 @@ public class Main {
             filtered.add(token);
         }
 
-        return new ParsedCommand(filtered.toArray(String[]::new), outputFile, errorFile, appendOutput);
+        return new ParsedCommand(filtered.toArray(String[]::new), outputFile, errorFile, appendOutput, appendError);
     }
 
     public static void main(String[] args) throws Exception {
@@ -211,7 +223,7 @@ public class Main {
 
             if (parts[0].equals("type")) {
                 PrintStream out = openOutput(parsed.outputFile, parsed.appendOutput);
-                PrintStream err = openError(parsed.errorFile);
+                PrintStream err = openError(parsed.errorFile, parsed.appendError);
                 try {
                     if (parts.length > 1) {
                         String target = parts[1];
@@ -241,7 +253,7 @@ public class Main {
 
             if (parts[0].equals("pwd")) {
                 PrintStream out = openOutput(parsed.outputFile, parsed.appendOutput);
-                PrintStream err = openError(parsed.errorFile);
+                PrintStream err = openError(parsed.errorFile, parsed.appendError);
                 try {
                     out.println(currentDirectory.getCanonicalPath());
                 } finally {
@@ -256,7 +268,7 @@ public class Main {
             }
 
             if (parts[0].equals("cd")) {
-                PrintStream err = openError(parsed.errorFile);
+                PrintStream err = openError(parsed.errorFile, parsed.appendError);
                 try {
                     if (parts.length > 1) {
                         String target = parts[1];
@@ -289,7 +301,7 @@ public class Main {
 
             if (parts[0].equals("echo")) {
                 PrintStream out = openOutput(parsed.outputFile, parsed.appendOutput);
-                PrintStream err = openError(parsed.errorFile);
+                PrintStream err = openError(parsed.errorFile, parsed.appendError);
                 try {
                     if (parts.length > 1) {
                         out.println(String.join(" ", Arrays.copyOfRange(parts, 1, parts.length)));
@@ -307,11 +319,11 @@ public class Main {
                 continue;
             }
 
-            runExternalCommand(parts, currentDirectory, parsed.outputFile, parsed.errorFile, parsed.appendOutput);
+            runExternalCommand(parts, currentDirectory, parsed.outputFile, parsed.errorFile, parsed.appendOutput, parsed.appendError);
         }
     }
 
-    private static void runExternalCommand(String[] parts, File currentDirectory, File outputFile, File errorFile, boolean appendOutput) throws Exception {
+    private static void runExternalCommand(String[] parts, File currentDirectory, File outputFile, File errorFile, boolean appendOutput, boolean appendError) throws Exception {
         String executablePath = findExecutableInPath(parts[0]);
         if (executablePath == null) {
             System.out.println(parts[0] + ": command not found");
@@ -322,7 +334,11 @@ public class Main {
         processBuilder.command(parts);
         processBuilder.directory(currentDirectory);
         if (errorFile != null) {
-            processBuilder.redirectError(ProcessBuilder.Redirect.to(errorFile));
+            if (appendError) {
+                processBuilder.redirectError(ProcessBuilder.Redirect.appendTo(errorFile));
+            } else {
+                processBuilder.redirectError(ProcessBuilder.Redirect.to(errorFile));
+            }
         } else {
             processBuilder.redirectError(ProcessBuilder.Redirect.INHERIT);
         }
