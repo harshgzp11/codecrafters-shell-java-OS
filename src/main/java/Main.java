@@ -19,6 +19,10 @@ public class Main {
                 continue;
             }
 
+            if (command.equals("exit")) {
+                break;
+            }
+
             System.out.println(command + ": command not found");
         }
     }
