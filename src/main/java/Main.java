@@ -121,12 +121,14 @@ public class Main {
 
         int id;
         long pid;
+        Process process;
         String command;
         String status;
 
-        Job(int id, long pid, String command, String status) {
+        Job(int id, long pid, Process process, String command, String status) {
             this.id = id;
             this.pid = pid;
+            this.process = process;
             this.command = command;
             this.status = status;
         }
@@ -328,8 +330,18 @@ public class Main {
                 PrintStream out = openOutput(parsed.outputFile, parsed.appendOutput);
                 PrintStream err = openError(parsed.errorFile, parsed.appendError);
                 try {
+                    java.util.List<Job> completedJobs = new java.util.ArrayList<>();
                     for (int i = 0; i < jobs.size(); i++) {
                         Job job = jobs.get(i);
+                        if (!job.process.isAlive()) {
+                            try {
+                                job.process.waitFor();
+                            } catch (InterruptedException ignored) {
+                                Thread.currentThread().interrupt();
+                            }
+                            job.status = "Done";
+                            completedJobs.add(job);
+                        }
                         String marker;
                         if (i == jobs.size() - 1) {
                             marker = "+";
@@ -339,8 +351,13 @@ public class Main {
                             marker = " ";
                         }
                         String statusField = String.format("%-24s", job.status);
-                        out.println("[" + job.id + "]" + marker + "  " + statusField + job.command);
+                        String commandText = job.command;
+                        if (job.process.isAlive()) {
+                            commandText += " &";
+                        }
+                        out.println("[" + job.id + "]" + marker + "  " + statusField + commandText);
                     }
+                    jobs.removeAll(completedJobs);
                 } finally {
                     if (parsed.outputFile != null) {
                         out.close();
@@ -411,8 +428,12 @@ public class Main {
         }
         Process process = processBuilder.start();
         if (background) {
+            String jobCommand = originalCommand.trim();
+            if (jobCommand.endsWith("&")) {
+                jobCommand = jobCommand.substring(0, jobCommand.length() - 1).trim();
+            }
             int jobId = nextJobId++;
-            jobs.add(new Job(jobId, process.pid(), originalCommand, "Running"));
+            jobs.add(new Job(jobId, process.pid(), process, jobCommand, "Running"));
             System.out.println("[" + jobId + "] " + process.pid());
         } else {
             process.waitFor();
