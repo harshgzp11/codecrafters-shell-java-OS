@@ -92,7 +92,11 @@ public class Main {
                 if (parts.length > 1) {
                     String target = parts[1];
                     File dir = new File(target);
-                    if (dir.isAbsolute() && dir.exists() && dir.isDirectory()) {
+                    if (!dir.isAbsolute()) {
+                        dir = new File(currentDirectory, target);
+                    }
+
+                    if (dir.exists() && dir.isDirectory()) {
                         currentDirectory = dir.getCanonicalFile();
                     } else {
                         System.out.println("cd: " + target + ": No such file or directory");
