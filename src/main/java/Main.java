@@ -25,6 +25,15 @@ public class Main {
                 break;
             }
 
+            if (parts[0].equals("type")) {
+                if (parts.length > 1) {
+                    System.out.println(parts[1] + " is a shell builtin");
+                } else {
+                    System.out.println("type: not found");
+                }
+                continue;
+            }
+
             if (parts[0].equals("echo")) {
                 if (parts.length > 1) {
                     System.out.println(String.join(" ", Arrays.copyOfRange(parts, 1, parts.length)));
