@@ -626,9 +626,13 @@ public class Main {
                     out.write(buffer, 0, len);
                     out.flush();
                 }
-                // Close input but NOT output; main thread will close output explicitly
+                // Close both streams: input to free resources, output to signal EOF to consumer
                 try {
                     in.close();
+                } catch (Exception ignored) {
+                }
+                try {
+                    out.close();
                 } catch (Exception ignored) {
                 }
             } catch (java.io.IOException ignored) {
@@ -641,11 +645,10 @@ public class Main {
             jobs.add(new Job(jobId, rightProcess.pid(), rightProcess, originalCommand, "Running"));
             System.out.println("[" + jobId + "] " + rightProcess.pid());
         } else {
-            // Wait for right (consumer) to finish — it controls the pipeline flow
-            // Don't wait for left (producer) as it may be long-running (e.g., tail -f)
+            // Wait for right (consumer) to finish — it controls the pipeline
             rp.waitFor();
 
-            // Close left if still alive to unblock the pump thread
+            // Destroy left if still alive (handles long-running producers like tail -f)
             if (lp.isAlive()) {
                 lp.destroy();
                 try {
@@ -656,14 +659,14 @@ public class Main {
                 }
             }
 
-            // Give pump thread time to finish after left closes
+            // Wait for pump to finish (should be quick now that left is gone and pump closes output)
             try {
                 pump.join(2000);
             } catch (InterruptedException ignored) {
                 Thread.currentThread().interrupt();
             }
 
-            // drain right output synchronously
+            // Drain right output synchronously
             if (outputFile == null) {
                 drainStream.accept(rp.getInputStream(), finalOut);
                 try {
