@@ -7,7 +7,7 @@ import java.util.Arrays;
 public class Main {
 
     private static boolean isBuiltin(String command) {
-        return command.equals("echo") || command.equals("exit") || command.equals("type");
+        return command.equals("echo") || command.equals("exit") || command.equals("type") || command.equals("pwd");
     }
 
     private static String findExecutableInPath(String command) {
@@ -79,6 +79,11 @@ public class Main {
                 } else {
                     System.out.println("type: not found");
                 }
+                continue;
+            }
+
+            if (parts[0].equals("pwd")) {
+                System.out.println(new File(".").getCanonicalPath());
                 continue;
             }
 
