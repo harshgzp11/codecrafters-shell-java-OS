@@ -402,15 +402,27 @@ public class Main {
                 }
             }
             try {
-                pump.join();
+                pump.join(2000);
             } catch (InterruptedException ignored) {
                 Thread.currentThread().interrupt();
             }
+            if (pump.isAlive()) {
+                try {
+                    pump.interrupt();
+                } catch (Exception ignored) {
+                }
+            }
             if (rightOutputPump != null) {
                 try {
-                    rightOutputPump.join();
+                    rightOutputPump.join(2000);
                 } catch (InterruptedException ignored) {
                     Thread.currentThread().interrupt();
+                }
+                if (rightOutputPump.isAlive()) {
+                    try {
+                        rightOutputPump.interrupt();
+                    } catch (Exception ignored) {
+                    }
                 }
             }
         }
