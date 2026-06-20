@@ -617,12 +617,19 @@ public class Main {
         leftProcess = lp;
 
         pump = new Thread(() -> {
-            try (java.io.InputStream in = lp.getInputStream(); java.io.OutputStream out = rp.getOutputStream()) {
+            try {
+                java.io.InputStream in = lp.getInputStream();
+                java.io.OutputStream out = rp.getOutputStream();
                 byte[] buffer = new byte[8192];
                 int len;
                 while ((len = in.read(buffer)) != -1) {
                     out.write(buffer, 0, len);
                     out.flush();
+                }
+                // Close input but NOT output; main thread will close output explicitly
+                try {
+                    in.close();
+                } catch (Exception ignored) {
                 }
             } catch (java.io.IOException ignored) {
             }
