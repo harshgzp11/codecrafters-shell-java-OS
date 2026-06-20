@@ -641,21 +641,28 @@ public class Main {
             jobs.add(new Job(jobId, rightProcess.pid(), rightProcess, originalCommand, "Running"));
             System.out.println("[" + jobId + "] " + rightProcess.pid());
         } else {
-            // Wait for left producer to finish
-            leftProcess.waitFor();
-            // Ensure the pump forwards any remaining data; give it time to finish
+            // Wait for right (consumer) to finish — it controls the pipeline flow
+            // Don't wait for left (producer) as it may be long-running (e.g., tail -f)
+            rp.waitFor();
+
+            // Close left if still alive to unblock the pump thread
+            if (lp.isAlive()) {
+                lp.destroy();
+                try {
+                    if (!lp.waitFor(500, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                        lp.destroyForcibly().waitFor();
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+
+            // Give pump thread time to finish after left closes
             try {
                 pump.join(2000);
             } catch (InterruptedException ignored) {
                 Thread.currentThread().interrupt();
             }
-            // After pump completes, explicitly close the right stdin to signal EOF to consumer
-            try {
-                rp.getOutputStream().close();
-            } catch (Exception ignored) {
-            }
-            // Now wait for right consumer to finish
-            rp.waitFor();
+
             // drain right output synchronously
             if (outputFile == null) {
                 drainStream.accept(rp.getInputStream(), finalOut);
