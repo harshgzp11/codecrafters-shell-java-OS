@@ -1,8 +1,25 @@
 
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+
 public class Main {
+
     public static void main(String[] args) throws Exception {
-        // TODO: Uncomment the code below to pass the first stage
-        // System.out.print("$ ");
-        System.out.print("$ ");
+        BufferedReader reader = new BufferedReader(new InputStreamReader(System.in));
+
+        while (true) {
+            System.out.print("$ ");
+            String line = reader.readLine();
+            if (line == null) {
+                break;
+            }
+
+            String command = line.trim();
+            if (command.isEmpty()) {
+                continue;
+            }
+
+            System.out.println(command + ": command not found");
+        }
     }
 }
