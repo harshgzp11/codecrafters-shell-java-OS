@@ -636,23 +636,24 @@ public class Main {
         } else {
             // Wait for left producer to finish
             leftProcess.waitFor();
-            // Wait for pump to finish forwarding input and close stdin
+            // Ensure the pump forwards any remaining data; give it time to finish
             try {
                 pump.join(2000);
             } catch (InterruptedException ignored) {
                 Thread.currentThread().interrupt();
             }
-            // wait for right consumer to finish
+            // After pump completes, explicitly close the right stdin to signal EOF to consumer
+            try {
+                rp.getOutputStream().close();
+            } catch (Exception ignored) {
+            }
+            // Now wait for right consumer to finish
             rp.waitFor();
             // drain right output synchronously
             if (outputFile == null) {
                 drainStream.accept(rp.getInputStream(), finalOut);
                 try {
                     finalOut.flush();
-                } catch (Exception ignored) {
-                }
-                try {
-                    System.out.flush();
                 } catch (Exception ignored) {
                 }
             }
