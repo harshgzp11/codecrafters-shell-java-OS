@@ -31,17 +31,22 @@ public class Main {
 
     private static String[] parseCommand(String line) {
         boolean inSingleQuote = false;
+        boolean inDoubleQuote = false;
         StringBuilder token = new StringBuilder();
         java.util.List<String> parts = new java.util.ArrayList<>();
 
         for (int i = 0; i < line.length(); i++) {
             char c = line.charAt(i);
-            if (c == '\'') {
+            if (c == '\'' && !inDoubleQuote) {
                 inSingleQuote = !inSingleQuote;
                 continue;
             }
+            if (c == '"' && !inSingleQuote) {
+                inDoubleQuote = !inDoubleQuote;
+                continue;
+            }
 
-            if (!inSingleQuote && Character.isWhitespace(c)) {
+            if (!inSingleQuote && !inDoubleQuote && Character.isWhitespace(c)) {
                 if (token.length() > 0) {
                     parts.add(token.toString());
                     token.setLength(0);
