@@ -1,9 +1,33 @@
 
 import java.io.BufferedReader;
+import java.io.File;
 import java.io.InputStreamReader;
 import java.util.Arrays;
 
 public class Main {
+
+    private static boolean isBuiltin(String command) {
+        return command.equals("echo") || command.equals("exit") || command.equals("type");
+    }
+
+    private static String findExecutableInPath(String command) {
+        String pathEnv = System.getenv("PATH");
+        if (pathEnv == null) {
+            return null;
+        }
+
+        String[] dirs = pathEnv.split(File.pathSeparator);
+        for (String dir : dirs) {
+            if (dir.isEmpty()) {
+                dir = ".";
+            }
+            File file = new File(dir, command);
+            if (file.exists() && file.canExecute()) {
+                return file.getAbsolutePath();
+            }
+        }
+        return null;
+    }
 
     public static void main(String[] args) throws Exception {
         BufferedReader reader = new BufferedReader(new InputStreamReader(System.in));
@@ -28,10 +52,15 @@ public class Main {
             if (parts[0].equals("type")) {
                 if (parts.length > 1) {
                     String target = parts[1];
-                    if (target.equals("echo") || target.equals("exit") || target.equals("type")) {
+                    if (isBuiltin(target)) {
                         System.out.println(target + " is a shell builtin");
                     } else {
-                        System.out.println(target + ": not found");
+                        String executablePath = findExecutableInPath(target);
+                        if (executablePath != null) {
+                            System.out.println(target + " is " + executablePath);
+                        } else {
+                            System.out.println(target + ": not found");
+                        }
                     }
                 } else {
                     System.out.println("type: not found");
