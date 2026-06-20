@@ -8,7 +8,7 @@ import java.util.Arrays;
 public class Main {
 
     private static boolean isBuiltin(String command) {
-        return command.equals("echo") || command.equals("exit") || command.equals("type") || command.equals("pwd") || command.equals("cd");
+        return command.equals("echo") || command.equals("exit") || command.equals("type") || command.equals("pwd") || command.equals("cd") || command.equals("jobs");
     }
 
     private static String findExecutableInPath(String command) {
@@ -292,6 +292,22 @@ public class Main {
                         err.println("cd: missing operand");
                     }
                 } finally {
+                    if (parsed.errorFile != null) {
+                        err.close();
+                    }
+                }
+                continue;
+            }
+
+            if (parts[0].equals("jobs")) {
+                PrintStream out = openOutput(parsed.outputFile, parsed.appendOutput);
+                PrintStream err = openError(parsed.errorFile, parsed.appendError);
+                try {
+                    // No output for jobs when there are no background jobs.
+                } finally {
+                    if (parsed.outputFile != null) {
+                        out.close();
+                    }
                     if (parsed.errorFile != null) {
                         err.close();
                     }
