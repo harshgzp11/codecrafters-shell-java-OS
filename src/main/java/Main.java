@@ -7,7 +7,7 @@ import java.util.Arrays;
 public class Main {
 
     private static boolean isBuiltin(String command) {
-        return command.equals("echo") || command.equals("exit") || command.equals("type") || command.equals("pwd");
+        return command.equals("echo") || command.equals("exit") || command.equals("type") || command.equals("pwd") || command.equals("cd");
     }
 
     private static String findExecutableInPath(String command) {
@@ -45,6 +45,7 @@ public class Main {
 
     public static void main(String[] args) throws Exception {
         BufferedReader reader = new BufferedReader(new InputStreamReader(System.in));
+        File currentDirectory = new File(".").getCanonicalFile();
 
         while (true) {
             System.out.print("$ ");
@@ -83,7 +84,7 @@ public class Main {
             }
 
             if (parts[0].equals("pwd")) {
-                System.out.println(new File(".").getCanonicalPath());
+                System.out.println(currentDirectory.getCanonicalPath());
                 continue;
             }
 
@@ -92,7 +93,7 @@ public class Main {
                     String target = parts[1];
                     File dir = new File(target);
                     if (dir.isAbsolute() && dir.exists() && dir.isDirectory()) {
-                        System.setProperty("user.dir", dir.getCanonicalPath());
+                        currentDirectory = dir.getCanonicalFile();
                     } else {
                         System.out.println("cd: " + target + ": No such file or directory");
                     }
@@ -111,7 +112,22 @@ public class Main {
                 continue;
             }
 
-            runExternalCommand(parts);
+            runExternalCommand(parts, currentDirectory);
         }
+    }
+
+    private static void runExternalCommand(String[] parts, File currentDirectory) throws Exception {
+        String executablePath = findExecutableInPath(parts[0]);
+        if (executablePath == null) {
+            System.out.println(parts[0] + ": command not found");
+            return;
+        }
+
+        ProcessBuilder processBuilder = new ProcessBuilder();
+        processBuilder.command(parts);
+        processBuilder.directory(currentDirectory);
+        processBuilder.inheritIO();
+        Process process = processBuilder.start();
+        process.waitFor();
     }
 }
