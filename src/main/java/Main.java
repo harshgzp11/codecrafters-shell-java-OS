@@ -29,6 +29,20 @@ public class Main {
         return null;
     }
 
+    private static void runExternalCommand(String[] parts) throws Exception {
+        String executablePath = findExecutableInPath(parts[0]);
+        if (executablePath == null) {
+            System.out.println(parts[0] + ": command not found");
+            return;
+        }
+
+        ProcessBuilder processBuilder = new ProcessBuilder();
+        processBuilder.command(executablePath, Arrays.copyOfRange(parts, 1, parts.length));
+        processBuilder.inheritIO();
+        Process process = processBuilder.start();
+        process.waitFor();
+    }
+
     public static void main(String[] args) throws Exception {
         BufferedReader reader = new BufferedReader(new InputStreamReader(System.in));
 
@@ -77,7 +91,7 @@ public class Main {
                 continue;
             }
 
-            System.out.println(command + ": command not found");
+            runExternalCommand(parts);
         }
     }
 }
