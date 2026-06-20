@@ -320,6 +320,8 @@ public class Main {
             return;
         }
 
+        leftParts[0] = leftExecutable;
+        rightParts[0] = rightExecutable;
         ProcessBuilder leftBuilder = new ProcessBuilder(leftParts);
         ProcessBuilder rightBuilder = new ProcessBuilder(rightParts);
         leftBuilder.directory(currentDirectory);
@@ -371,13 +373,22 @@ public class Main {
             jobs.add(new Job(jobId, rightProcess.pid(), rightProcess, originalCommand, "Running"));
             System.out.println("[" + jobId + "] " + rightProcess.pid());
         } else {
-            leftProcess.waitFor();
+            rightProcess.waitFor();
+            try {
+                rightProcess.getOutputStream().close();
+            } catch (java.io.IOException ignored) {
+            }
+            if (leftProcess.isAlive()) {
+                leftProcess.destroy();
+                if (!leftProcess.waitFor(500, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                    leftProcess.destroyForcibly().waitFor();
+                }
+            }
             try {
                 pump.join();
             } catch (InterruptedException ignored) {
                 Thread.currentThread().interrupt();
             }
-            rightProcess.waitFor();
         }
     }
 
