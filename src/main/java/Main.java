@@ -92,7 +92,7 @@ public class Main {
             parts.add(token.toString());
         }
 
-        return parts.toArray(new String[0]);
+        return parts.toArray(String[]::new);
     }
 
     private static class ParsedCommand {
@@ -106,6 +106,18 @@ public class Main {
             this.outputFile = outputFile;
             this.errorFile = errorFile;
         }
+    }
+
+    private static PrintStream openOutput(File outputFile) throws java.io.FileNotFoundException {
+        return outputFile != null ? new PrintStream(outputFile) : System.out;
+    }
+
+    private static PrintStream openError(File errorFile) throws java.io.IOException {
+        if (errorFile == null) {
+            return System.err;
+        }
+        new java.io.FileOutputStream(errorFile, false).close();
+        return new PrintStream(errorFile);
     }
 
     private static ParsedCommand parseRedirection(String[] parts, File currentDirectory) {
@@ -152,21 +164,7 @@ public class Main {
             filtered.add(token);
         }
 
-        return new ParsedCommand(filtered.toArray(new String[0]), outputFile, errorFile);
-    }
-
-    private static void runExternalCommand(String[] parts) throws Exception {
-        String executablePath = findExecutableInPath(parts[0]);
-        if (executablePath == null) {
-            System.out.println(parts[0] + ": command not found");
-            return;
-        }
-
-        ProcessBuilder processBuilder = new ProcessBuilder();
-        processBuilder.command(parts);
-        processBuilder.inheritIO();
-        Process process = processBuilder.start();
-        process.waitFor();
+        return new ParsedCommand(filtered.toArray(String[]::new), outputFile, errorFile);
     }
 
     public static void main(String[] args) throws Exception {
@@ -195,7 +193,8 @@ public class Main {
             }
 
             if (parts[0].equals("type")) {
-                PrintStream out = parsed.outputFile != null ? new PrintStream(parsed.outputFile) : System.out;
+                PrintStream out = openOutput(parsed.outputFile);
+                PrintStream err = openError(parsed.errorFile);
                 try {
                     if (parts.length > 1) {
                         String target = parts[1];
@@ -216,49 +215,64 @@ public class Main {
                     if (parsed.outputFile != null) {
                         out.close();
                     }
+                    if (parsed.errorFile != null) {
+                        err.close();
+                    }
                 }
                 continue;
             }
 
             if (parts[0].equals("pwd")) {
-                PrintStream out = parsed.outputFile != null ? new PrintStream(parsed.outputFile) : System.out;
+                PrintStream out = openOutput(parsed.outputFile);
+                PrintStream err = openError(parsed.errorFile);
                 try {
                     out.println(currentDirectory.getCanonicalPath());
                 } finally {
                     if (parsed.outputFile != null) {
                         out.close();
                     }
+                    if (parsed.errorFile != null) {
+                        err.close();
+                    }
                 }
                 continue;
             }
 
             if (parts[0].equals("cd")) {
-                if (parts.length > 1) {
-                    String target = parts[1];
-                    File dir;
-                    if (target.equals("~")) {
-                        String home = System.getenv("HOME");
-                        dir = home != null ? new File(home) : new File("~");
-                    } else {
-                        dir = new File(target);
-                        if (!dir.isAbsolute()) {
-                            dir = new File(currentDirectory, target);
+                PrintStream err = openError(parsed.errorFile);
+                try {
+                    if (parts.length > 1) {
+                        String target = parts[1];
+                        File dir;
+                        if (target.equals("~")) {
+                            String home = System.getenv("HOME");
+                            dir = home != null ? new File(home) : new File("~");
+                        } else {
+                            dir = new File(target);
+                            if (!dir.isAbsolute()) {
+                                dir = new File(currentDirectory, target);
+                            }
                         }
-                    }
 
-                    if (dir.exists() && dir.isDirectory()) {
-                        currentDirectory = dir.getCanonicalFile();
+                        if (dir.exists() && dir.isDirectory()) {
+                            currentDirectory = dir.getCanonicalFile();
+                        } else {
+                            err.println("cd: " + target + ": No such file or directory");
+                        }
                     } else {
-                        System.err.println("cd: " + target + ": No such file or directory");
+                        err.println("cd: missing operand");
                     }
-                } else {
-                    System.err.println("cd: missing operand");
+                } finally {
+                    if (parsed.errorFile != null) {
+                        err.close();
+                    }
                 }
                 continue;
             }
 
             if (parts[0].equals("echo")) {
-                PrintStream out = parsed.outputFile != null ? new PrintStream(parsed.outputFile) : System.out;
+                PrintStream out = openOutput(parsed.outputFile);
+                PrintStream err = openError(parsed.errorFile);
                 try {
                     if (parts.length > 1) {
                         out.println(String.join(" ", Arrays.copyOfRange(parts, 1, parts.length)));
@@ -268,6 +282,9 @@ public class Main {
                 } finally {
                     if (parsed.outputFile != null) {
                         out.close();
+                    }
+                    if (parsed.errorFile != null) {
+                        err.close();
                     }
                 }
                 continue;
