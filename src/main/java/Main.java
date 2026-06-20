@@ -36,8 +36,12 @@ public class Main {
             return;
         }
 
+        String[] command = new String[parts.length];
+        command[0] = executablePath;
+        System.arraycopy(parts, 1, command, 1, parts.length - 1);
+
         ProcessBuilder processBuilder = new ProcessBuilder();
-        processBuilder.command(executablePath, Arrays.copyOfRange(parts, 1, parts.length));
+        processBuilder.command(command);
         processBuilder.inheritIO();
         Process process = processBuilder.start();
         process.waitFor();
