@@ -395,6 +395,21 @@ public class Main {
                 rightProcess.getOutputStream().close();
             } catch (java.io.IOException ignored) {
             }
+            // Close process input streams to unblock any reader/writer threads
+            try {
+                java.io.InputStream rin = rightProcess.getInputStream();
+                if (rin != null) {
+                    rin.close();
+                }
+            } catch (java.io.IOException ignored) {
+            }
+            try {
+                java.io.InputStream lin = leftProcess.getInputStream();
+                if (lin != null) {
+                    lin.close();
+                }
+            } catch (java.io.IOException ignored) {
+            }
             if (leftProcess.isAlive()) {
                 leftProcess.destroy();
                 if (!leftProcess.waitFor(500, java.util.concurrent.TimeUnit.MILLISECONDS)) {
