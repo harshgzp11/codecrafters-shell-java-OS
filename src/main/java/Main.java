@@ -94,6 +94,50 @@ public class Main {
         return parts.toArray(new String[0]);
     }
 
+    private static class ParsedCommand {
+
+        String[] parts;
+        File outputFile;
+
+        ParsedCommand(String[] parts, File outputFile) {
+            this.parts = parts;
+            this.outputFile = outputFile;
+        }
+    }
+
+    private static ParsedCommand parseRedirection(String[] parts, File currentDirectory) {
+        java.util.List<String> filtered = new java.util.ArrayList<>();
+        File outputFile = null;
+
+        for (int i = 0; i < parts.length; i++) {
+            String token = parts[i];
+            String filename = null;
+
+            if (token.equals(">") || token.equals("1>")) {
+                if (i + 1 < parts.length) {
+                    filename = parts[++i];
+                }
+            } else if (token.startsWith("1>") && token.length() > 2) {
+                filename = token.substring(2);
+            } else if (token.startsWith(">") && token.length() > 1) {
+                filename = token.substring(1);
+            }
+
+            if (filename != null) {
+                File file = new File(filename);
+                if (!file.isAbsolute()) {
+                    file = new File(currentDirectory, filename);
+                }
+                outputFile = file;
+                continue;
+            }
+
+            filtered.add(token);
+        }
+
+        return new ParsedCommand(filtered.toArray(new String[0]), outputFile);
+    }
+
     private static void runExternalCommand(String[] parts) throws Exception {
         String executablePath = findExecutableInPath(parts[0]);
         if (executablePath == null) {
@@ -124,7 +168,11 @@ public class Main {
                 continue;
             }
 
-            String[] parts = parseCommand(command);
+            ParsedCommand parsed = parseRedirection(parseCommand(command), currentDirectory);
+            String[] parts = parsed.parts;
+            if (parts.length == 0) {
+                continue;
+            }
             if (parts[0].equals("exit")) {
                 break;
             }
