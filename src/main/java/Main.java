@@ -491,6 +491,20 @@ public class Main {
         Thread pump = null;
         Thread rightOutputPump = null;
 
+        // helper to synchronously drain an input stream to an output (used after waitFor)
+        java.util.function.BiConsumer<java.io.InputStream, java.io.OutputStream> drainStream = (in, out) -> {
+            try (java.io.InputStream rin = in) {
+                java.io.OutputStream rout = out;
+                byte[] buffer = new byte[8192];
+                int len;
+                while ((len = rin.read(buffer)) != -1) {
+                    rout.write(buffer, 0, len);
+                    rout.flush();
+                }
+            } catch (java.io.IOException ignored) {
+            }
+        };
+
         // Helper to obtain output stream for final output (either file or System.out)
         final java.io.OutputStream finalOut = (outputFile != null) ? new java.io.FileOutputStream(outputFile, appendOutput) : System.out;
         final java.io.OutputStream finalErr = (errorFile != null) ? new java.io.FileOutputStream(errorFile, appendError) : System.err;
@@ -550,22 +564,7 @@ public class Main {
                 }
             });
             leftThread.start();
-            if (outputFile == null) {
-                rightOutputPump = new Thread(() -> {
-                    try (java.io.InputStream in = rp.getInputStream()) {
-                        java.io.OutputStream out = finalOut;
-                        byte[] buffer = new byte[8192];
-                        int len;
-                        while ((len = in.read(buffer)) != -1) {
-                            out.write(buffer, 0, len);
-                            out.flush();
-                        }
-                    } catch (java.io.IOException ignored) {
-                    }
-                });
-                rightOutputPump.start();
-            }
-            // wait for right process
+            // wait for right process and then drain its output synchronously
             rp.waitFor();
             try {
                 leftThread.join(2000);
@@ -575,12 +574,8 @@ public class Main {
             if (leftThread.isAlive()) {
                 leftThread.interrupt();
             }
-            if (rightOutputPump != null) {
-                try {
-                    rightOutputPump.join(2000);
-                } catch (InterruptedException ignored) {
-                    Thread.currentThread().interrupt();
-                }
+            if (outputFile == null) {
+                drainStream.accept(rp.getInputStream(), finalOut);
             }
             return;
         }
@@ -631,32 +626,22 @@ public class Main {
             }
         });
         pump.start();
-
-        if (outputFile == null) {
-            rightOutputPump = new Thread(() -> {
-                try (java.io.InputStream in = rp.getInputStream()) {
-                    java.io.OutputStream out = finalOut;
-                    byte[] buffer = new byte[8192];
-                    int len;
-                    while ((len = in.read(buffer)) != -1) {
-                        out.write(buffer, 0, len);
-                        out.flush();
-                    }
-                } catch (java.io.IOException ignored) {
-                }
-            });
-            rightOutputPump.start();
-        }
+        // we will drain right process output after waitFor synchronously
 
         if (background) {
             int jobId = getNextJobId();
             jobs.add(new Job(jobId, rightProcess.pid(), rightProcess, originalCommand, "Running"));
             System.out.println("[" + jobId + "] " + rightProcess.pid());
         } else {
+            // Wait for right process, then drain its stdout synchronously
             rightProcess.waitFor();
             try {
                 rightProcess.getOutputStream().close();
             } catch (java.io.IOException ignored) {
+            }
+            if (outputFile == null) {
+                // drain right stdout to finalOut
+                drainStream.accept(rightProcess.getInputStream(), finalOut);
             }
             // Close process input streams to unblock any reader/writer threads
             try {
@@ -688,19 +673,6 @@ public class Main {
                 try {
                     pump.interrupt();
                 } catch (Exception ignored) {
-                }
-            }
-            if (rightOutputPump != null) {
-                try {
-                    rightOutputPump.join(2000);
-                } catch (InterruptedException ignored) {
-                    Thread.currentThread().interrupt();
-                }
-                if (rightOutputPump.isAlive()) {
-                    try {
-                        rightOutputPump.interrupt();
-                    } catch (Exception ignored) {
-                    }
                 }
             }
         }
