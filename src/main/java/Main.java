@@ -372,7 +372,8 @@ public class Main {
         Thread rightOutputPump = null;
         if (outputFile == null) {
             rightOutputPump = new Thread(() -> {
-                try (java.io.InputStream in = rightProcess.getInputStream(); java.io.OutputStream out = System.out) {
+                try (java.io.InputStream in = rightProcess.getInputStream()) {
+                    java.io.OutputStream out = System.out;
                     byte[] buffer = new byte[8192];
                     int len;
                     while ((len = in.read(buffer)) != -1) {
