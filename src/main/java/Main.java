@@ -1,6 +1,7 @@
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
+import java.util.Arrays;
 
 public class Main {
 
@@ -19,8 +20,18 @@ public class Main {
                 continue;
             }
 
-            if (command.equals("exit")) {
+            String[] parts = command.split("\\s+");
+            if (parts[0].equals("exit")) {
                 break;
+            }
+
+            if (parts[0].equals("echo")) {
+                if (parts.length > 1) {
+                    System.out.println(String.join(" ", Arrays.copyOfRange(parts, 1, parts.length)));
+                } else {
+                    System.out.println();
+                }
+                continue;
             }
 
             System.out.println(command + ": command not found");
