@@ -295,7 +295,7 @@ public class Main {
         if (outputFile != null) {
             processBuilder.redirectOutput(ProcessBuilder.Redirect.to(outputFile));
         } else {
-            processBuilder.inheritIO();
+            processBuilder.redirectOutput(ProcessBuilder.Redirect.INHERIT);
         }
         Process process = processBuilder.start();
         process.waitFor();
