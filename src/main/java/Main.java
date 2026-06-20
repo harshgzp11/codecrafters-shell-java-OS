@@ -473,14 +473,16 @@ public class Main {
         if (!rightBuiltin) {
             rightBuilder.redirectInput(ProcessBuilder.Redirect.PIPE);
         }
-        if (outputFile != null) {
-            if (appendOutput) {
-                rightBuilder.redirectOutput(ProcessBuilder.Redirect.appendTo(outputFile));
+        if (!rightBuiltin) {
+            if (outputFile != null) {
+                if (appendOutput) {
+                    rightBuilder.redirectOutput(ProcessBuilder.Redirect.appendTo(outputFile));
+                } else {
+                    rightBuilder.redirectOutput(ProcessBuilder.Redirect.to(outputFile));
+                }
             } else {
-                rightBuilder.redirectOutput(ProcessBuilder.Redirect.to(outputFile));
+                rightBuilder.redirectOutput(ProcessBuilder.Redirect.PIPE);
             }
-        } else {
-            rightBuilder.redirectOutput(ProcessBuilder.Redirect.PIPE);
         }
 
         Process rightProcess = null;
@@ -613,6 +615,9 @@ public class Main {
         // both external
         final Process rp = rightBuilder.start();
         final Process lp = leftBuilder.start();
+        // set canonical process refs for later cleanup
+        rightProcess = rp;
+        leftProcess = lp;
 
         pump = new Thread(() -> {
             try (java.io.InputStream in = lp.getInputStream(); java.io.OutputStream out = rp.getOutputStream()) {
