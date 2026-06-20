@@ -1,4 +1,3 @@
-
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.InputStreamReader;
@@ -63,7 +62,6 @@ public class Main {
             }
 
             if (parts[0].equals("jobs")) {
-                // print jobs to provided stream
                 updateCompletedJobStatuses();
                 int total = jobs.size();
                 for (int i = 0; i < total; i++) {
@@ -87,7 +85,6 @@ public class Main {
                         }
                     }
                     if (dir.exists() && dir.isDirectory()) {
-                        // change currentDirectory only local to caller
                     } else {
                         errPs.println("cd: " + target + ": No such file or directory");
                     }
@@ -99,11 +96,8 @@ public class Main {
             }
 
             if (parts[0].equals("exit")) {
-                // nothing to do in pipeline
                 return;
             }
-
-            // default: if builtin not recognized here, do nothing
         } finally {
             outPs.flush();
             errPs.flush();
@@ -211,7 +205,6 @@ public class Main {
     }
 
     private static class ParsedCommand {
-
         String[] parts;
         File outputFile;
         File errorFile;
@@ -230,7 +223,6 @@ public class Main {
     }
 
     private static class Job {
-
         int id;
         long pid;
         Process process;
@@ -411,10 +403,10 @@ public class Main {
     private static void runPipeline(java.util.List<String[]> commands, File currentDirectory, File outputFile, File errorFile, boolean appendOutput, boolean appendError, boolean background, String originalCommand) throws Exception {
         int n = commands.size();
         if (n < 2) {
-            return; // Should not happen, but guard against it
+            return;
         }
 
-        // Validate and resolve executables for external commands
+        java.util.List<ProcessBuilder> builders = new java.util.ArrayList<>();
         for (int i = 0; i < n; i++) {
             String[] parts = commands.get(i);
             if (!isBuiltin(parts[0])) {
@@ -425,137 +417,48 @@ public class Main {
                 }
                 parts[0] = executable;
             }
-        }
-
-        Process[] processes = new Process[n];
-        Thread[] pumps = new Thread[n - 1];
-
-        // Helper to drain stream
-        java.util.function.BiConsumer<java.io.InputStream, java.io.OutputStream> drainStream = (in, out) -> {
-            try (java.io.InputStream rin = in) {
-                byte[] buffer = new byte[8192];
-                int len;
-                while ((len = rin.read(buffer)) != -1) {
-                    out.write(buffer, 0, len);
-                    out.flush();
+            
+            ProcessBuilder pb = new ProcessBuilder(parts);
+            pb.directory(currentDirectory);
+            
+            if (errorFile != null) {
+                if (appendError) {
+                    pb.redirectError(ProcessBuilder.Redirect.appendTo(errorFile));
+                } else {
+                    pb.redirectError(ProcessBuilder.Redirect.to(errorFile));
                 }
-            } catch (java.io.IOException ignored) {
+            } else {
+                pb.redirectError(ProcessBuilder.Redirect.INHERIT);
             }
-        };
+            
+            builders.add(pb);
+        }
 
-        final java.io.OutputStream finalErr = (errorFile != null) ? new java.io.FileOutputStream(errorFile, appendError) : System.err;
-
-        // Create all external processes
-        for (int i = 0; i < n; i++) {
-            String[] parts = commands.get(i);
-            if (!isBuiltin(parts[0])) {
-                ProcessBuilder pb = new ProcessBuilder(parts);
-                pb.directory(currentDirectory);
-
-                // Setup input: first process inherits from terminal
-                if (i == 0) {
-                    pb.redirectInput(ProcessBuilder.Redirect.INHERIT);
-                } else {
-                    pb.redirectInput(ProcessBuilder.Redirect.PIPE);
-                }
-
-                // Setup output: last process outputs to file or terminal, others to PIPE
-                if (i == n - 1) {
-                    if (outputFile != null) {
-                        if (appendOutput) {
-                            pb.redirectOutput(ProcessBuilder.Redirect.appendTo(outputFile));
-                        } else {
-                            pb.redirectOutput(ProcessBuilder.Redirect.to(outputFile));
-                        }
-                    } else {
-                        pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
-                    }
-                } else {
-                    pb.redirectOutput(ProcessBuilder.Redirect.PIPE);
-                }
-
-                // Setup error
-                if (errorFile != null) {
-                    if (appendError) {
-                        pb.redirectError(ProcessBuilder.Redirect.appendTo(errorFile));
-                    } else {
-                        pb.redirectError(ProcessBuilder.Redirect.to(errorFile));
-                    }
-                } else {
-                    pb.redirectError(ProcessBuilder.Redirect.INHERIT);
-                }
-
-                processes[i] = pb.start();
+        builders.get(0).redirectInput(ProcessBuilder.Redirect.INHERIT);
+        
+        ProcessBuilder lastPb = builders.get(n - 1);
+        if (outputFile != null) {
+            if (appendOutput) {
+                lastPb.redirectOutput(ProcessBuilder.Redirect.appendTo(outputFile));
+            } else {
+                lastPb.redirectOutput(ProcessBuilder.Redirect.to(outputFile));
             }
+        } else {
+            lastPb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
         }
 
-        // Create pump threads for each pipe between consecutive processes
-        for (int i = 0; i < n - 1; i++) {
-            final int idx = i;
-            pumps[i] = new Thread(() -> {
-                try {
-                    java.io.InputStream in = processes[idx].getInputStream();
-                    java.io.OutputStream out = processes[idx + 1].getOutputStream();
-                    byte[] buffer = new byte[8192];
-                    int len;
-                    while ((len = in.read(buffer)) != -1) {
-                        out.write(buffer, 0, len);
-                        out.flush();
-                    }
-                    try {
-                        in.close();
-                    } catch (Exception ignored) {
-                    }
-                    try {
-                        out.close();
-                    } catch (Exception ignored) {
-                    }
-                } catch (java.io.IOException ignored) {
-                }
-            });
-            pumps[i].start();
-        }
+        java.util.List<Process> processes = ProcessBuilder.startPipeline(builders);
+        Process lastProcess = processes.get(processes.size() - 1);
 
         if (background) {
             int jobId = getNextJobId();
-            jobs.add(new Job(jobId, processes[n - 1].pid(), processes[n - 1], originalCommand, "Running"));
-            System.out.println("[" + jobId + "] " + processes[n - 1].pid());
+            jobs.add(new Job(jobId, lastProcess.pid(), lastProcess, originalCommand, "Running"));
+            System.out.println("[" + jobId + "] " + lastProcess.pid());
         } else {
-            // Wait for last process to finish
-            processes[n - 1].waitFor();
-
-            // Destroy earlier processes if still alive
-            for (int i = 0; i < n - 1; i++) {
-                if (processes[i] != null && processes[i].isAlive()) {
-                    processes[i].destroy();
-                    try {
-                        if (!processes[i].waitFor(500, java.util.concurrent.TimeUnit.MILLISECONDS)) {
-                            processes[i].destroyForcibly().waitFor();
-                        }
-                    } catch (Exception ignored) {
-                    }
-                }
-            }
-
-            // Wait for pump threads
-            for (int i = 0; i < n - 1; i++) {
-                try {
-                    pumps[i].join(2000);
-                } catch (InterruptedException ignored) {
-                    Thread.currentThread().interrupt();
-                }
-            }
-
-            // Cleanup all input streams
-            for (int i = 0; i < n; i++) {
-                if (processes[i] != null) {
-                    try {
-                        java.io.InputStream in = processes[i].getInputStream();
-                        if (in != null) {
-                            in.close();
-                        }
-                    } catch (Exception ignored) {
-                    }
+            lastProcess.waitFor();
+            for (Process p : processes) {
+                if (p.isAlive()) {
+                    p.destroy();
                 }
             }
         }
