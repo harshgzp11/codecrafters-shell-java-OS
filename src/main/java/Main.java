@@ -50,6 +50,19 @@ public class Main {
                 continue;
             }
 
+            if (inDoubleQuote && c == '\\') {
+                if (i + 1 < line.length()) {
+                    char next = line.charAt(i + 1);
+                    if (next == '"' || next == '\\') {
+                        token.append(next);
+                        i++;
+                        continue;
+                    }
+                }
+                token.append('\\');
+                continue;
+            }
+
             if (c == '\'' && !inDoubleQuote) {
                 inSingleQuote = !inSingleQuote;
                 continue;
