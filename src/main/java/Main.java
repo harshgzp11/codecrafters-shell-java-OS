@@ -481,7 +481,7 @@ public class Main {
                     rightBuilder.redirectOutput(ProcessBuilder.Redirect.to(outputFile));
                 }
             } else {
-                rightBuilder.redirectOutput(ProcessBuilder.Redirect.PIPE);
+                rightBuilder.redirectOutput(ProcessBuilder.Redirect.INHERIT);
             }
         }
 
@@ -666,8 +666,8 @@ public class Main {
                 Thread.currentThread().interrupt();
             }
 
-            // Drain right output synchronously
-            if (outputFile == null) {
+            // Drain right output synchronously (only if output was redirected to file)
+            if (outputFile != null) {
                 drainStream.accept(rp.getInputStream(), finalOut);
                 try {
                     finalOut.flush();
