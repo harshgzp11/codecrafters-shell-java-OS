@@ -218,11 +218,39 @@ public class Main {
         return new ParsedCommand(filtered.toArray(String[]::new), outputFile, errorFile, appendOutput, appendError, false);
     }
 
+    private static void reapCompletedJobs(PrintStream out) {
+        java.util.List<Job> completedJobs = new java.util.ArrayList<>();
+        for (int i = 0; i < jobs.size(); i++) {
+            Job job = jobs.get(i);
+            if (!job.process.isAlive()) {
+                try {
+                    job.process.waitFor();
+                } catch (InterruptedException ignored) {
+                    Thread.currentThread().interrupt();
+                }
+                job.status = "Done";
+                String marker;
+                if (i == jobs.size() - 1) {
+                    marker = "+";
+                } else if (i == jobs.size() - 2) {
+                    marker = "-";
+                } else {
+                    marker = " ";
+                }
+                String statusField = String.format("%-24s", job.status);
+                out.println("[" + job.id + "]" + marker + "  " + statusField + job.command);
+                completedJobs.add(job);
+            }
+        }
+        jobs.removeAll(completedJobs);
+    }
+
     public static void main(String[] args) throws Exception {
         BufferedReader reader = new BufferedReader(new InputStreamReader(System.in));
         File currentDirectory = new File(".").getCanonicalFile();
 
         while (true) {
+            reapCompletedJobs(System.out);
             System.out.print("$ ");
             String line = reader.readLine();
             if (line == null) {
@@ -330,18 +358,9 @@ public class Main {
                 PrintStream out = openOutput(parsed.outputFile, parsed.appendOutput);
                 PrintStream err = openError(parsed.errorFile, parsed.appendError);
                 try {
-                    java.util.List<Job> completedJobs = new java.util.ArrayList<>();
+                    reapCompletedJobs(out);
                     for (int i = 0; i < jobs.size(); i++) {
                         Job job = jobs.get(i);
-                        if (!job.process.isAlive()) {
-                            try {
-                                job.process.waitFor();
-                            } catch (InterruptedException ignored) {
-                                Thread.currentThread().interrupt();
-                            }
-                            job.status = "Done";
-                            completedJobs.add(job);
-                        }
                         String marker;
                         if (i == jobs.size() - 1) {
                             marker = "+";
@@ -357,7 +376,6 @@ public class Main {
                         }
                         out.println("[" + job.id + "]" + marker + "  " + statusField + commandText);
                     }
-                    jobs.removeAll(completedJobs);
                 } finally {
                     if (parsed.outputFile != null) {
                         out.close();
