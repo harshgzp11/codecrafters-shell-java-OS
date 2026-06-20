@@ -289,6 +289,98 @@ public class Main {
         }
     }
 
+    private static java.util.List<String[]> splitPipeline(String[] parts) {
+        java.util.List<String[]> commands = new java.util.ArrayList<>();
+        java.util.List<String> current = new java.util.ArrayList<>();
+        for (String token : parts) {
+            if ("|".equals(token)) {
+                if (!current.isEmpty()) {
+                    commands.add(current.toArray(String[]::new));
+                    current.clear();
+                }
+            } else {
+                current.add(token);
+            }
+        }
+        if (!current.isEmpty()) {
+            commands.add(current.toArray(String[]::new));
+        }
+        return commands;
+    }
+
+    private static void runPipeline(String[] leftParts, String[] rightParts, File currentDirectory, File outputFile, File errorFile, boolean appendOutput, boolean appendError, boolean background, String originalCommand) throws Exception {
+        String leftExecutable = findExecutableInPath(leftParts[0]);
+        String rightExecutable = findExecutableInPath(rightParts[0]);
+        if (leftExecutable == null) {
+            System.out.println(leftParts[0] + ": command not found");
+            return;
+        }
+        if (rightExecutable == null) {
+            System.out.println(rightParts[0] + ": command not found");
+            return;
+        }
+
+        ProcessBuilder leftBuilder = new ProcessBuilder(leftParts);
+        ProcessBuilder rightBuilder = new ProcessBuilder(rightParts);
+        leftBuilder.directory(currentDirectory);
+        rightBuilder.directory(currentDirectory);
+
+        if (errorFile != null) {
+            if (appendError) {
+                leftBuilder.redirectError(ProcessBuilder.Redirect.appendTo(errorFile));
+                rightBuilder.redirectError(ProcessBuilder.Redirect.appendTo(errorFile));
+            } else {
+                leftBuilder.redirectError(ProcessBuilder.Redirect.to(errorFile));
+                rightBuilder.redirectError(ProcessBuilder.Redirect.to(errorFile));
+            }
+        } else {
+            leftBuilder.redirectError(ProcessBuilder.Redirect.INHERIT);
+            rightBuilder.redirectError(ProcessBuilder.Redirect.INHERIT);
+        }
+
+        leftBuilder.redirectInput(ProcessBuilder.Redirect.INHERIT);
+        leftBuilder.redirectOutput(ProcessBuilder.Redirect.PIPE);
+        rightBuilder.redirectInput(ProcessBuilder.Redirect.PIPE);
+        if (outputFile != null) {
+            if (appendOutput) {
+                rightBuilder.redirectOutput(ProcessBuilder.Redirect.appendTo(outputFile));
+            } else {
+                rightBuilder.redirectOutput(ProcessBuilder.Redirect.to(outputFile));
+            }
+        } else {
+            rightBuilder.redirectOutput(ProcessBuilder.Redirect.INHERIT);
+        }
+
+        Process rightProcess = rightBuilder.start();
+        Process leftProcess = leftBuilder.start();
+
+        Thread pump = new Thread(() -> {
+            try (java.io.InputStream in = leftProcess.getInputStream(); java.io.OutputStream out = rightProcess.getOutputStream()) {
+                byte[] buffer = new byte[8192];
+                int len;
+                while ((len = in.read(buffer)) != -1) {
+                    out.write(buffer, 0, len);
+                }
+            } catch (java.io.IOException ignored) {
+            }
+        });
+        pump.start();
+
+        if (background) {
+            int jobId = getNextJobId();
+            jobs.add(new Job(jobId, rightProcess.pid(), rightProcess, originalCommand, "Running"));
+            System.out.println("[" + jobId + "] " + rightProcess.pid());
+        } else {
+            leftProcess.waitFor();
+            try {
+                pump.join();
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+            rightProcess.waitFor();
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         BufferedReader reader = new BufferedReader(new InputStreamReader(System.in));
         File currentDirectory = new File(".").getCanonicalFile();
@@ -314,6 +406,11 @@ public class Main {
                 parsed.parts = parts;
             }
             if (parts.length == 0) {
+                continue;
+            }
+            java.util.List<String[]> pipelineCommands = splitPipeline(parts);
+            if (pipelineCommands.size() > 1) {
+                runPipeline(pipelineCommands.get(0), pipelineCommands.get(1), currentDirectory, parsed.outputFile, parsed.errorFile, parsed.appendOutput, parsed.appendError, parsed.background, command);
                 continue;
             }
             if (parts[0].equals("exit")) {
