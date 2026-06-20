@@ -29,6 +29,36 @@ public class Main {
         return null;
     }
 
+    private static String[] parseCommand(String line) {
+        boolean inSingleQuote = false;
+        StringBuilder token = new StringBuilder();
+        java.util.List<String> parts = new java.util.ArrayList<>();
+
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (c == '\'') {
+                inSingleQuote = !inSingleQuote;
+                continue;
+            }
+
+            if (!inSingleQuote && Character.isWhitespace(c)) {
+                if (token.length() > 0) {
+                    parts.add(token.toString());
+                    token.setLength(0);
+                }
+                continue;
+            }
+
+            token.append(c);
+        }
+
+        if (token.length() > 0) {
+            parts.add(token.toString());
+        }
+
+        return parts.toArray(new String[0]);
+    }
+
     private static void runExternalCommand(String[] parts) throws Exception {
         String executablePath = findExecutableInPath(parts[0]);
         if (executablePath == null) {
@@ -59,7 +89,7 @@ public class Main {
                 continue;
             }
 
-            String[] parts = command.split("\\s+");
+            String[] parts = parseCommand(command);
             if (parts[0].equals("exit")) {
                 break;
             }
