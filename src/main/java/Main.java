@@ -32,11 +32,24 @@ public class Main {
     private static String[] parseCommand(String line) {
         boolean inSingleQuote = false;
         boolean inDoubleQuote = false;
+        boolean escaped = false;
         StringBuilder token = new StringBuilder();
         java.util.List<String> parts = new java.util.ArrayList<>();
 
         for (int i = 0; i < line.length(); i++) {
             char c = line.charAt(i);
+
+            if (escaped) {
+                token.append(c);
+                escaped = false;
+                continue;
+            }
+
+            if (!inSingleQuote && !inDoubleQuote && c == '\\') {
+                escaped = true;
+                continue;
+            }
+
             if (c == '\'' && !inDoubleQuote) {
                 inSingleQuote = !inSingleQuote;
                 continue;
@@ -55,6 +68,10 @@ public class Main {
             }
 
             token.append(c);
+        }
+
+        if (escaped) {
+            token.append('\\');
         }
 
         if (token.length() > 0) {
