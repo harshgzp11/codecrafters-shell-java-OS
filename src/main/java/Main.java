@@ -628,7 +628,6 @@ public class Main {
             }
         });
         pump.start();
-        // wait for left to finish producing, then close right stdin, wait for right, then drain
 
         if (background) {
             int jobId = getNextJobId();
@@ -637,21 +636,15 @@ public class Main {
         } else {
             // Wait for left producer to finish
             leftProcess.waitFor();
+            // Wait for pump to finish forwarding input and close stdin
             try {
                 pump.join(2000);
             } catch (InterruptedException ignored) {
                 Thread.currentThread().interrupt();
             }
-            if (pump.isAlive()) {
-                pump.interrupt();
-            }
-            // close right stdin to signal EOF
-            try {
-                rp.getOutputStream().close();
-            } catch (java.io.IOException ignored) {
-            }
-            // wait for right to finish and then drain its stdout
+            // wait for right consumer to finish
             rp.waitFor();
+            // drain right output synchronously
             if (outputFile == null) {
                 drainStream.accept(rp.getInputStream(), finalOut);
                 try {
@@ -663,37 +656,20 @@ public class Main {
                 } catch (Exception ignored) {
                 }
             }
-            // Close process input streams to unblock any reader/writer threads
+            // cleanup
             try {
-                java.io.InputStream rin = rightProcess.getInputStream();
+                java.io.InputStream rin = rp.getInputStream();
                 if (rin != null) {
                     rin.close();
                 }
             } catch (java.io.IOException ignored) {
             }
             try {
-                java.io.InputStream lin = leftProcess.getInputStream();
+                java.io.InputStream lin = lp.getInputStream();
                 if (lin != null) {
                     lin.close();
                 }
             } catch (java.io.IOException ignored) {
-            }
-            if (leftProcess.isAlive()) {
-                leftProcess.destroy();
-                if (!leftProcess.waitFor(500, java.util.concurrent.TimeUnit.MILLISECONDS)) {
-                    leftProcess.destroyForcibly().waitFor();
-                }
-            }
-            try {
-                pump.join(2000);
-            } catch (InterruptedException ignored) {
-                Thread.currentThread().interrupt();
-            }
-            if (pump.isAlive()) {
-                try {
-                    pump.interrupt();
-                } catch (Exception ignored) {
-                }
             }
         }
     }
