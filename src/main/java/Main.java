@@ -642,6 +642,14 @@ public class Main {
             if (outputFile == null) {
                 // drain right stdout to finalOut
                 drainStream.accept(rightProcess.getInputStream(), finalOut);
+                try {
+                    finalOut.flush();
+                } catch (Exception ignored) {
+                }
+                try {
+                    System.out.flush();
+                } catch (Exception ignored) {
+                }
             }
             // Close process input streams to unblock any reader/writer threads
             try {
