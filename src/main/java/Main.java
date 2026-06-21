@@ -480,7 +480,7 @@ public class Main {
                     java.io.PipedInputStream pin = new java.io.PipedInputStream(8192);
                     java.io.PipedOutputStream pout = new java.io.PipedOutputStream(pin);
                     stages[i].readerInput = pin;
-                    stages[i-1].procInput = pout;
+                    stages[i].procInput = pout;
                 }
 
                 // Setup Output
