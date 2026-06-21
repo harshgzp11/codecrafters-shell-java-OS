@@ -63,7 +63,6 @@ public class Main {
             }
 
             if (parts[0].equals("jobs")) {
-                // print jobs to provided stream
                 updateCompletedJobStatuses();
                 int total = jobs.size();
                 for (int i = 0; i < total; i++) {
@@ -87,7 +86,6 @@ public class Main {
                         }
                     }
                     if (dir.exists() && dir.isDirectory()) {
-                        // change currentDirectory only local to caller
                     } else {
                         errPs.println("cd: " + target + ": No such file or directory");
                     }
@@ -99,11 +97,8 @@ public class Main {
             }
 
             if (parts[0].equals("exit")) {
-                // nothing to do in pipeline
                 return;
             }
-
-            // default: if builtin not recognized here, do nothing
         } finally {
             outPs.flush();
             errPs.flush();
@@ -449,7 +444,7 @@ public class Main {
             return;
         }
 
-        // Validate and resolve executables for external commands
+        boolean isWindows = System.getProperty("os.name").toLowerCase().contains("win");
         for (int i = 0; i < n; i++) {
             String[] parts = commands.get(i);
             if (!isBuiltin(parts[0])) {
@@ -458,14 +453,15 @@ public class Main {
                     System.out.println(parts[0] + ": command not found");
                     return;
                 }
-                parts[0] = executable;
+                if (isWindows) {
+                    parts[0] = executable;
+                }
             }
         }
 
         final java.io.OutputStream finalErr = (errorFile != null) ? new java.io.FileOutputStream(errorFile, appendError) : System.err;
         PipelineStage[] stages = new PipelineStage[n];
 
-        // 1. Initialize and configure streams for each stage
         for (int i = 0; i < n; i++) {
             stages[i] = new PipelineStage();
             stages[i].index = i;
@@ -473,7 +469,6 @@ public class Main {
             stages[i].isBuiltin = isBuiltin(stages[i].parts[0]);
 
             if (stages[i].isBuiltin) {
-                // Setup Input
                 if (i == 0) {
                     stages[i].readerInput = System.in;
                 } else {
@@ -483,7 +478,6 @@ public class Main {
                     stages[i].procInput = pout;
                 }
 
-                // Setup Output
                 if (i == n - 1) {
                     stages[i].writerOutput = (outputFile != null) ? new java.io.FileOutputStream(outputFile, appendOutput) : System.out;
                 } else {
@@ -496,14 +490,12 @@ public class Main {
                 ProcessBuilder pb = new ProcessBuilder(stages[i].parts);
                 pb.directory(currentDirectory);
 
-                // Setup Input
                 if (i == 0) {
                     pb.redirectInput(ProcessBuilder.Redirect.INHERIT);
                 } else {
                     pb.redirectInput(ProcessBuilder.Redirect.PIPE);
                 }
 
-                // Setup Output
                 if (i == n - 1) {
                     if (outputFile != null) {
                         pb.redirectOutput(appendOutput ? ProcessBuilder.Redirect.appendTo(outputFile) : ProcessBuilder.Redirect.to(outputFile));
@@ -514,7 +506,6 @@ public class Main {
                     pb.redirectOutput(ProcessBuilder.Redirect.PIPE);
                 }
 
-                // Setup Error
                 if (errorFile != null) {
                     pb.redirectError(appendError ? ProcessBuilder.Redirect.appendTo(errorFile) : ProcessBuilder.Redirect.to(errorFile));
                 } else {
@@ -532,7 +523,6 @@ public class Main {
             }
         }
 
-        // 2. Start builtin threads
         for (int i = 0; i < n; i++) {
             if (stages[i].isBuiltin) {
                 final PipelineStage currentStage = stages[i];
@@ -553,7 +543,6 @@ public class Main {
             }
         }
 
-        // 3. Start pumps between consecutive stages
         Thread[] pumps = new Thread[n - 1];
         for (int i = 0; i < n - 1; i++) {
             final int idx = i;
@@ -584,7 +573,6 @@ public class Main {
             pumps[i].start();
         }
 
-        // 4. Wait for execution or register background job
         if (background) {
             PipelineStage lastStage = stages[n - 1];
             int jobId = getNextJobId();
@@ -595,14 +583,12 @@ public class Main {
             }
             System.out.println("[" + jobId + "] " + (lastStage.isBuiltin ? lastStage.thread.getId() : lastStage.process.pid()));
         } else {
-            // Wait for last stage
             if (stages[n - 1].isBuiltin) {
                 stages[n - 1].thread.join();
             } else {
                 stages[n - 1].process.waitFor();
             }
 
-            // Cleanup earlier stages if they are still alive
             for (int i = 0; i < n - 1; i++) {
                 if (stages[i].isBuiltin) {
                     stages[i].thread.interrupt();
@@ -619,7 +605,6 @@ public class Main {
                 }
             }
 
-            // Join pump threads
             for (int i = 0; i < n - 1; i++) {
                 try {
                     pumps[i].join(2000);
@@ -804,7 +789,10 @@ public class Main {
             return;
         }
 
-        parts[0] = executablePath;
+        boolean isWindows = System.getProperty("os.name").toLowerCase().contains("win");
+        if (isWindows) {
+            parts[0] = executablePath;
+        }
         ProcessBuilder processBuilder = new ProcessBuilder();
         processBuilder.command(parts);
         processBuilder.directory(currentDirectory);
