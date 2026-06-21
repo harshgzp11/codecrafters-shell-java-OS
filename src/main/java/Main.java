@@ -1,3 +1,4 @@
+
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.InputStreamReader;
@@ -62,6 +63,7 @@ public class Main {
             }
 
             if (parts[0].equals("jobs")) {
+                // print jobs to provided stream
                 updateCompletedJobStatuses();
                 int total = jobs.size();
                 for (int i = 0; i < total; i++) {
@@ -85,6 +87,7 @@ public class Main {
                         }
                     }
                     if (dir.exists() && dir.isDirectory()) {
+                        // change currentDirectory only local to caller
                     } else {
                         errPs.println("cd: " + target + ": No such file or directory");
                     }
@@ -96,8 +99,11 @@ public class Main {
             }
 
             if (parts[0].equals("exit")) {
+                // nothing to do in pipeline
                 return;
             }
+
+            // default: if builtin not recognized here, do nothing
         } finally {
             outPs.flush();
             errPs.flush();
@@ -121,19 +127,42 @@ public class Main {
     }
 
     private static String findExecutableInPath(String command) {
+        boolean isWindows = System.getProperty("os.name").toLowerCase().contains("win");
+        File directFile = new File(command);
+        if (directFile.exists() && directFile.canExecute()) {
+            return directFile.getAbsolutePath();
+        }
+        if (isWindows && !command.toLowerCase().endsWith(".exe")) {
+            File directFileExe = new File(command + ".exe");
+            if (directFileExe.exists() && directFileExe.canExecute()) {
+                return directFileExe.getAbsolutePath();
+            }
+        }
+
         String pathEnv = System.getenv("PATH");
         if (pathEnv == null) {
             return null;
         }
 
         String[] dirs = pathEnv.split(File.pathSeparator);
-        for (String dir : dirs) {
+        java.util.List<String> searchDirs = new java.util.ArrayList<>(Arrays.asList(dirs));
+        if (isWindows) {
+            searchDirs.add("C:\\Program Files\\Git\\usr\\bin");
+        }
+
+        for (String dir : searchDirs) {
             if (dir.isEmpty()) {
                 dir = ".";
             }
             File file = new File(dir, command);
             if (file.exists() && file.canExecute()) {
                 return file.getAbsolutePath();
+            }
+            if (isWindows) {
+                File fileExe = new File(dir, command + ".exe");
+                if (fileExe.exists() && fileExe.canExecute()) {
+                    return fileExe.getAbsolutePath();
+                }
             }
         }
         return null;
@@ -205,6 +234,7 @@ public class Main {
     }
 
     private static class ParsedCommand {
+
         String[] parts;
         File outputFile;
         File errorFile;
@@ -223,6 +253,7 @@ public class Main {
     }
 
     private static class Job {
+
         int id;
         long pid;
         Process process;
@@ -400,13 +431,25 @@ public class Main {
         return commands;
     }
 
+    private static class PipelineStage {
+        int index;
+        String[] parts;
+        boolean isBuiltin;
+        Process process;
+        Thread thread;
+        java.io.InputStream readerInput;
+        java.io.OutputStream writerOutput;
+        java.io.OutputStream procInput;
+        java.io.InputStream procOutput;
+    }
+
     private static void runPipeline(java.util.List<String[]> commands, File currentDirectory, File outputFile, File errorFile, boolean appendOutput, boolean appendError, boolean background, String originalCommand) throws Exception {
         int n = commands.size();
         if (n < 2) {
             return;
         }
 
-        java.util.List<ProcessBuilder> builders = new java.util.ArrayList<>();
+        // Validate and resolve executables for external commands
         for (int i = 0; i < n; i++) {
             String[] parts = commands.get(i);
             if (!isBuiltin(parts[0])) {
@@ -417,48 +460,171 @@ public class Main {
                 }
                 parts[0] = executable;
             }
-            
-            ProcessBuilder pb = new ProcessBuilder(parts);
-            pb.directory(currentDirectory);
-            
-            if (errorFile != null) {
-                if (appendError) {
-                    pb.redirectError(ProcessBuilder.Redirect.appendTo(errorFile));
+        }
+
+        final java.io.OutputStream finalErr = (errorFile != null) ? new java.io.FileOutputStream(errorFile, appendError) : System.err;
+        PipelineStage[] stages = new PipelineStage[n];
+
+        // 1. Initialize and configure streams for each stage
+        for (int i = 0; i < n; i++) {
+            stages[i] = new PipelineStage();
+            stages[i].index = i;
+            stages[i].parts = commands.get(i);
+            stages[i].isBuiltin = isBuiltin(stages[i].parts[0]);
+
+            if (stages[i].isBuiltin) {
+                // Setup Input
+                if (i == 0) {
+                    stages[i].readerInput = System.in;
                 } else {
-                    pb.redirectError(ProcessBuilder.Redirect.to(errorFile));
+                    java.io.PipedInputStream pin = new java.io.PipedInputStream(8192);
+                    java.io.PipedOutputStream pout = new java.io.PipedOutputStream(pin);
+                    stages[i].readerInput = pin;
+                    stages[i-1].procInput = pout;
+                }
+
+                // Setup Output
+                if (i == n - 1) {
+                    stages[i].writerOutput = (outputFile != null) ? new java.io.FileOutputStream(outputFile, appendOutput) : System.out;
+                } else {
+                    java.io.PipedInputStream pin = new java.io.PipedInputStream(8192);
+                    java.io.PipedOutputStream pout = new java.io.PipedOutputStream(pin);
+                    stages[i].writerOutput = pout;
+                    stages[i].procOutput = pin;
                 }
             } else {
-                pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+                ProcessBuilder pb = new ProcessBuilder(stages[i].parts);
+                pb.directory(currentDirectory);
+
+                // Setup Input
+                if (i == 0) {
+                    pb.redirectInput(ProcessBuilder.Redirect.INHERIT);
+                } else {
+                    pb.redirectInput(ProcessBuilder.Redirect.PIPE);
+                }
+
+                // Setup Output
+                if (i == n - 1) {
+                    if (outputFile != null) {
+                        pb.redirectOutput(appendOutput ? ProcessBuilder.Redirect.appendTo(outputFile) : ProcessBuilder.Redirect.to(outputFile));
+                    } else {
+                        pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
+                    }
+                } else {
+                    pb.redirectOutput(ProcessBuilder.Redirect.PIPE);
+                }
+
+                // Setup Error
+                if (errorFile != null) {
+                    pb.redirectError(appendError ? ProcessBuilder.Redirect.appendTo(errorFile) : ProcessBuilder.Redirect.to(errorFile));
+                } else {
+                    pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+                }
+
+                stages[i].process = pb.start();
+
+                if (i > 0) {
+                    stages[i].procInput = stages[i].process.getOutputStream();
+                }
+                if (i < n - 1) {
+                    stages[i].procOutput = stages[i].process.getInputStream();
+                }
             }
-            
-            builders.add(pb);
         }
 
-        builders.get(0).redirectInput(ProcessBuilder.Redirect.INHERIT);
-        
-        ProcessBuilder lastPb = builders.get(n - 1);
-        if (outputFile != null) {
-            if (appendOutput) {
-                lastPb.redirectOutput(ProcessBuilder.Redirect.appendTo(outputFile));
-            } else {
-                lastPb.redirectOutput(ProcessBuilder.Redirect.to(outputFile));
+        // 2. Start builtin threads
+        for (int i = 0; i < n; i++) {
+            if (stages[i].isBuiltin) {
+                final PipelineStage currentStage = stages[i];
+                currentStage.thread = new Thread(() -> {
+                    try {
+                        executeBuiltinForPipeline(currentStage.parts, currentDirectory, currentStage.readerInput, currentStage.writerOutput, finalErr);
+                    } catch (Exception ignored) {
+                    } finally {
+                        if (currentStage.writerOutput != null && currentStage.writerOutput != System.out && currentStage.writerOutput != System.err) {
+                            try { currentStage.writerOutput.close(); } catch (Exception ignored) {}
+                        }
+                        if (currentStage.readerInput != null && currentStage.readerInput != System.in) {
+                            try { currentStage.readerInput.close(); } catch (Exception ignored) {}
+                        }
+                    }
+                });
+                currentStage.thread.start();
             }
-        } else {
-            lastPb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
         }
 
-        java.util.List<Process> processes = ProcessBuilder.startPipeline(builders);
-        Process lastProcess = processes.get(processes.size() - 1);
+        // 3. Start pumps between consecutive stages
+        Thread[] pumps = new Thread[n - 1];
+        for (int i = 0; i < n - 1; i++) {
+            final int idx = i;
+            pumps[i] = new Thread(() -> {
+                try {
+                    java.io.InputStream in = stages[idx].procOutput;
+                    java.io.OutputStream out = stages[idx+1].procInput;
+                    byte[] buffer = new byte[8192];
+                    int len;
+                    while ((len = in.read(buffer)) != -1) {
+                        out.write(buffer, 0, len);
+                        out.flush();
+                    }
+                } catch (java.io.IOException ignored) {
+                } finally {
+                    try {
+                        if (stages[idx+1].procInput != null) {
+                            stages[idx+1].procInput.close();
+                        }
+                    } catch (Exception ignored) {}
+                    try {
+                        if (stages[idx].procOutput != null) {
+                            stages[idx].procOutput.close();
+                        }
+                    } catch (Exception ignored) {}
+                }
+            });
+            pumps[i].start();
+        }
 
+        // 4. Wait for execution or register background job
         if (background) {
+            PipelineStage lastStage = stages[n - 1];
             int jobId = getNextJobId();
-            jobs.add(new Job(jobId, lastProcess.pid(), lastProcess, originalCommand, "Running"));
-            System.out.println("[" + jobId + "] " + lastProcess.pid());
+            if (lastStage.isBuiltin) {
+                jobs.add(new Job(jobId, lastStage.thread.getId(), null, originalCommand, "Running"));
+            } else {
+                jobs.add(new Job(jobId, lastStage.process.pid(), lastStage.process, originalCommand, "Running"));
+            }
+            System.out.println("[" + jobId + "] " + (lastStage.isBuiltin ? lastStage.thread.getId() : lastStage.process.pid()));
         } else {
-            lastProcess.waitFor();
-            for (Process p : processes) {
-                if (p.isAlive()) {
-                    p.destroy();
+            // Wait for last stage
+            if (stages[n - 1].isBuiltin) {
+                stages[n - 1].thread.join();
+            } else {
+                stages[n - 1].process.waitFor();
+            }
+
+            // Cleanup earlier stages if they are still alive
+            for (int i = 0; i < n - 1; i++) {
+                if (stages[i].isBuiltin) {
+                    stages[i].thread.interrupt();
+                } else {
+                    if (stages[i].process != null && stages[i].process.isAlive()) {
+                        stages[i].process.destroy();
+                        try {
+                            if (!stages[i].process.waitFor(500, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                                stages[i].process.destroyForcibly().waitFor();
+                            }
+                        } catch (Exception ignored) {
+                        }
+                    }
+                }
+            }
+
+            // Join pump threads
+            for (int i = 0; i < n - 1; i++) {
+                try {
+                    pumps[i].join(2000);
+                } catch (InterruptedException ignored) {
+                    Thread.currentThread().interrupt();
                 }
             }
         }
@@ -638,6 +804,7 @@ public class Main {
             return;
         }
 
+        parts[0] = executablePath;
         ProcessBuilder processBuilder = new ProcessBuilder();
         processBuilder.command(parts);
         processBuilder.directory(currentDirectory);
